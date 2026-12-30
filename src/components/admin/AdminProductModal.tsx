@@ -9,7 +9,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { LAYER_IMAGES } from "@/lib/menu";
+import { LAYER_IMAGES, hasRealProductPhoto } from "@/lib/menu";
 import type { ProductItem, StaticPhotoAsset } from "@/lib/types";
 
 interface AdminProductModalProps {
@@ -39,12 +39,13 @@ const DEFAULT_FORM = {
     "3 tiers of biscuit powder, whole biscuits & fluffy cheesecake cream + cracked Coffee Joy.",
   badgeAr: "",
   badgeEn: "",
-  image: "/images/products/original-plain.jpg",
+  image: "",
   toppingLayerImage: "",
   underToppingLayerImage: "",
   layerAccent: "#632713",
-  defaultView: "photo" as "layers" | "photo",
+  defaultView: "layers" as "layers" | "photo",
   isActive: true,
+  isOutOfStock: false,
 };
 
 export function AdminProductModal({
@@ -81,22 +82,22 @@ export function AdminProductModal({
         descriptionEn: editingProduct.descriptionEn,
         badgeAr: editingProduct.badgeAr || "",
         badgeEn: editingProduct.badgeEn || "",
-        image: editingProduct.image,
+        image: hasRealProductPhoto(editingProduct) ? editingProduct.image : "",
         toppingLayerImage: editingProduct.toppingLayerImage || "",
         underToppingLayerImage: editingProduct.underToppingLayerImage || "",
         layerAccent: editingProduct.layerAccent || "#632713",
         defaultView:
-          editingProduct.defaultView ||
-          (editingProduct.toppingLayerImage ? "layers" : "photo"),
+          hasRealProductPhoto(editingProduct) && editingProduct.defaultView === "photo"
+            ? "photo"
+            : "layers",
         isActive: editingProduct.isActive !== false,
+        isOutOfStock: Boolean(editingProduct.isOutOfStock),
       });
     } else {
       setForm({
         ...DEFAULT_FORM,
-        image:
-          initialStaticImage ||
-          staticProductPhotos[0]?.url ||
-          "/images/products/original-plain.jpg",
+        image: initialStaticImage || "",
+        defaultView: initialStaticImage ? "photo" : "layers",
       });
     }
   }, [open, editingProduct, initialStaticImage, staticProductPhotos]);
@@ -279,60 +280,97 @@ export function AdminProductModal({
               </div>
             </div>
 
-            {/* Active Photo Preview */}
-            <div className="flex items-center gap-3 rounded-xl border border-[#EAD8C5] bg-[#FFF6E9] p-2.5">
-              <img
-                src={form.image}
-                alt="Selected static preview"
-                className="h-16 w-16 shrink-0 rounded-xl object-cover border border-[#EAD8C5] bg-white"
-              />
-              <div className="min-w-0 flex-1">
-                <p className="text-[11px] font-black text-[#632713]">
-                  {isAr ? "المسار الثابت المختار:" : "Selected Local Static Path:"}
-                </p>
-                <p
-                  dir="ltr"
-                  className="truncate font-mono text-[11px] text-[#7D5540]"
+            {/* Active Photo Preview OR Layers-Only State */}
+            {form.image ? (
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-[#EAD8C5] bg-[#FFF6E9] p-2.5">
+                <div className="flex items-center gap-3 min-w-0">
+                  <img
+                    src={form.image}
+                    alt="Selected static preview"
+                    className="h-16 w-16 shrink-0 rounded-xl object-cover border border-[#EAD8C5] bg-white"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[11px] font-black text-[#632713]">
+                      {isAr ? "المسار الثابت المختار:" : "Selected Local Static Path:"}
+                    </p>
+                    <p
+                      dir="ltr"
+                      className="truncate font-mono text-[11px] text-[#7D5540]"
+                    >
+                      {form.image}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setForm((prev) => ({
+                      ...prev,
+                      image: "",
+                      defaultView: "layers",
+                    }))
+                  }
+                  className="shrink-0 rounded-full border border-[#EAD8C5] bg-white px-2.5 py-1 text-[10px] font-extrabold text-[#7D5540] hover:border-red-300 hover:text-red-700"
                 >
-                  {form.image}
-                </p>
+                  {isAr ? "إزالة الصورة" : "Use Layers Only"}
+                </button>
               </div>
-            </div>
+            ) : (
+              <div className="flex items-center gap-3 rounded-xl border border-dashed border-[#C67D3B]/60 bg-[#FFF6E9] p-3 text-xs">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#332300] text-[#FDD6B7]">
+                  <Layers className="h-5 w-5" />
+                </div>
+                <div>
+                  <p className="font-black text-[#632713]">
+                    {isAr
+                      ? "عرض الطبقات المتحركة فقط (بدون صورة ثابتة حالياً)"
+                      : "Animated Layers Only (No Static Photo Yet)"}
+                  </p>
+                  <p className="text-[11px] text-[#7D5540]">
+                    {isAr
+                      ? "سيظهر للعميل شكل الـ ١٤ طبقة المتحركة فقط حتى ترفع صورة حقيقية من الزر أعلاه."
+                      : "Customers will only see the animated 14-layer visual until you upload a real photo above."}
+                  </p>
+                </div>
+              </div>
+            )}
 
             {/* Static Photo Picker Grid */}
-            <div className="grid grid-cols-4 sm:grid-cols-6 gap-2 max-h-40 overflow-y-auto p-1">
-              {staticProductPhotos.map((asset) => {
-                const selected =
-                  form.image === asset.url ||
-                  form.image === `/images/products/${asset.filename}`;
-                return (
-                  <button
-                    key={asset.filename}
-                    type="button"
-                    onClick={() =>
-                      setForm((prev) => ({ ...prev, image: asset.url }))
-                    }
-                    title={asset.filename}
-                    className={`relative aspect-square overflow-hidden rounded-xl border-2 transition ${
-                      selected
-                        ? "border-[#632713] ring-2 ring-[#C67D3B]/50"
-                        : "border-[#EAD8C5] hover:border-[#C67D3B]"
-                    }`}
-                  >
-                    <img
-                      src={asset.url}
-                      alt={asset.filename}
-                      className="h-full w-full object-cover"
-                    />
-                    {selected && (
-                      <span className="absolute top-1 end-1 flex h-5 w-5 items-center justify-center rounded-full bg-[#632713] text-[#FFF6E9]">
-                        <Check className="h-3 w-3" />
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+            {staticProductPhotos.length > 0 && (
+              <div className="grid grid-cols-4 sm:grid-cols-6 gap-2 max-h-40 overflow-y-auto p-1">
+                {staticProductPhotos.map((asset) => {
+                  const selected =
+                    form.image === asset.url ||
+                    form.image === `/images/products/${asset.filename}`;
+                  return (
+                    <button
+                      key={asset.filename}
+                      type="button"
+                      onClick={() =>
+                        setForm((prev) => ({ ...prev, image: asset.url }))
+                      }
+                      title={asset.filename}
+                      className={`relative aspect-square overflow-hidden rounded-xl border-2 transition ${
+                        selected
+                          ? "border-[#632713] ring-2 ring-[#C67D3B]/50"
+                          : "border-[#EAD8C5] hover:border-[#C67D3B]"
+                      }`}
+                    >
+                      <img
+                        src={asset.url}
+                        alt={asset.filename}
+                        className="h-full w-full object-cover"
+                      />
+                      {selected && (
+                        <span className="absolute top-1 end-1 flex h-5 w-5 items-center justify-center rounded-full bg-[#632713] text-[#FFF6E9]">
+                          <Check className="h-3 w-3" />
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {/* Names & Toppings */}
@@ -546,6 +584,20 @@ export function AdminProductModal({
                   className="h-4 w-4 accent-[#632713]"
                 />
                 <span>{isAr ? "ظاهر في المنيو" : "Visible in Menu"}</span>
+              </label>
+
+              <label className="inline-flex items-center gap-2 text-xs font-bold text-amber-900 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={form.isOutOfStock}
+                  onChange={(e) =>
+                    setForm({ ...form, isOutOfStock: e.target.checked })
+                  }
+                  className="h-4 w-4 accent-amber-700"
+                />
+                <span>
+                  {isAr ? "عرض كـ «نفذت الكمية» (Out of Stock)" : "Mark as Out of Stock"}
+                </span>
               </label>
             </div>
           </div>

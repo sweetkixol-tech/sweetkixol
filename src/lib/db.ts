@@ -21,7 +21,7 @@ import {
   isBirthdayToday,
   normalizePhone,
 } from "./dates";
-import { EXTRA_TOPPINGS, PRODUCTS } from "./menu";
+import { EXTRA_TOPPINGS, PRODUCTS, hasRealProductPhoto } from "./menu";
 import {
   ADMIN_SESSION_TTL_MS,
   DEFAULT_ADMIN_PASSCODE,
@@ -245,11 +245,19 @@ export async function readDatabase(): Promise<DatabaseSchema> {
       settings: parsed.settings ?? seed.settings,
       products:
         Array.isArray(parsed.products) && parsed.products.length > 0
-          ? parsed.products
+          ? parsed.products.map((p) => ({
+              ...p,
+              image: hasRealProductPhoto(p) ? p.image : "",
+              defaultView: hasRealProductPhoto(p) ? p.defaultView ?? "layers" : "layers",
+              isOutOfStock: Boolean(p.isOutOfStock),
+            }))
           : seed.products,
       extraToppings:
         Array.isArray(parsed.extraToppings) && parsed.extraToppings.length > 0
-          ? parsed.extraToppings
+          ? parsed.extraToppings.map((e) => ({
+              ...e,
+              isOutOfStock: Boolean(e.isOutOfStock),
+            }))
           : seed.extraToppings,
       adminUsers:
         Array.isArray(parsed.adminUsers) && parsed.adminUsers.length > 0
@@ -313,7 +321,30 @@ export function mutateDatabase<T>(
 // ============================================================================
 // ROW MAPPERS (Postgres snake_case <-> TypeScript camelCase)
 // ============================================================================
+const PRODUCT_OUT_TAG = "|OUT_OF_STOCK";
+const EXTRA_OUT_TAG = " [OUT_OF_STOCK]";
+
+function isMissingColumnError(
+  err: { code?: string; message?: string } | null | undefined,
+  col: string
+): boolean {
+  if (!err) return false;
+  const code = String(err.code || "");
+  const msg = String(err.message || "").toLowerCase();
+  return (
+    code === "PGRST204" ||
+    code === "42703" ||
+    (msg.includes(col.toLowerCase()) &&
+      (msg.includes("schema cache") || msg.includes("does not exist")))
+  );
+}
+
 function mapProductRow(row: Record<string, unknown>): ProductItem {
+  const rawImg = row.image ? String(row.image).trim() : "";
+  const cleanImg = hasRealProductPhoto({ image: rawImg }) ? rawImg : "";
+  const rawAccent = row.layer_accent ? String(row.layer_accent) : "#632713";
+  const hasAccentOutTag = rawAccent.includes(PRODUCT_OUT_TAG);
+  const cleanAccent = rawAccent.replace(PRODUCT_OUT_TAG, "").trim() || "#632713";
   return {
     id: String(row.id),
     slug: String(row.slug),
@@ -329,30 +360,35 @@ function mapProductRow(row: Record<string, unknown>): ProductItem {
     descriptionAr: String(row.description_ar ?? ""),
     badgeEn: row.badge_en ? String(row.badge_en) : undefined,
     badgeAr: row.badge_ar ? String(row.badge_ar) : undefined,
-    image: String(row.image ?? "/images/products/original-plain.jpg"),
+    image: cleanImg,
     underToppingLayerImage: row.under_topping_layer_image
       ? String(row.under_topping_layer_image)
       : undefined,
     toppingLayerImage: row.topping_layer_image
       ? String(row.topping_layer_image)
       : undefined,
-    layerAccent: row.layer_accent ? String(row.layer_accent) : "#632713",
-    defaultView: row.default_view === "photo" ? "photo" : "layers",
+    layerAccent: cleanAccent,
+    defaultView: cleanImg && row.default_view === "photo" ? "photo" : "layers",
     isActive: row.is_active !== false,
+    isOutOfStock: Boolean(row.is_out_of_stock) || hasAccentOutTag,
     sortOrder: Number(row.sort_order ?? 0),
   };
 }
 
 function mapExtraRow(row: Record<string, unknown>): ExtraAddon {
+  const rawDescEn = String(row.description_en ?? "");
+  const hasDescOutTag = rawDescEn.includes(EXTRA_OUT_TAG.trim());
+  const cleanDescEn = rawDescEn.replace(/\s*\[OUT_OF_STOCK\]/g, "").trim();
   return {
     id: String(row.id),
     nameEn: String(row.name_en ?? ""),
     nameAr: String(row.name_ar ?? ""),
-    descriptionEn: String(row.description_en ?? ""),
+    descriptionEn: cleanDescEn,
     descriptionAr: String(row.description_ar ?? ""),
     price: Number(row.price ?? 0),
     category: (row.category as ExtraAddon["category"]) || "sauce",
     isActive: row.is_active !== false,
+    isOutOfStock: Boolean(row.is_out_of_stock) || hasDescOutTag,
     sortOrder: Number(row.sort_order ?? 0),
   };
 }
@@ -1234,12 +1270,14 @@ export async function createProductRecord(
     descriptionAr: (input.descriptionAr || "").trim(),
     badgeEn: input.badgeEn?.trim() || undefined,
     badgeAr: input.badgeAr?.trim() || undefined,
-    image: input.image || "/images/products/original-plain.jpg",
+    image: input.image?.trim() || "",
     underToppingLayerImage: input.underToppingLayerImage?.trim() || undefined,
     toppingLayerImage: input.toppingLayerImage?.trim() || undefined,
     layerAccent: input.layerAccent || "#632713",
-    defaultView: input.defaultView || (input.toppingLayerImage ? "layers" : "photo"),
+    defaultView:
+      input.image?.trim() && input.defaultView === "photo" ? "photo" : "layers",
     isActive: input.isActive !== false,
+    isOutOfStock: Boolean(input.isOutOfStock),
     sortOrder: Number(input.sortOrder ?? 99),
   };
 
@@ -1248,33 +1286,54 @@ export async function createProductRecord(
       "x-kixol-admin-token": admin.tokenHash,
     });
     if (supabase) {
-      const { data, error } = await supabase
+      const insertPayload: Record<string, unknown> = {
+        id: product.id,
+        slug: product.slug,
+        category: product.category,
+        name_en: product.nameEn,
+        name_ar: product.nameAr,
+        topping_en: product.toppingEn,
+        topping_ar: product.toppingAr,
+        topping_price: product.toppingPrice,
+        small_price: product.smallPrice,
+        medium_price: product.mediumPrice,
+        description_en: product.descriptionEn,
+        description_ar: product.descriptionAr,
+        badge_en: product.badgeEn ?? null,
+        badge_ar: product.badgeAr ?? null,
+        image: product.image,
+        under_topping_layer_image: product.underToppingLayerImage ?? null,
+        topping_layer_image: product.toppingLayerImage ?? null,
+        layer_accent: product.layerAccent ?? "#632713",
+        default_view: product.defaultView ?? "layers",
+        is_active: product.isActive !== false,
+        is_out_of_stock: Boolean(product.isOutOfStock),
+        sort_order: product.sortOrder ?? 99,
+      };
+
+      let { data, error } = await supabase
         .from("products")
-        .insert({
-          id: product.id,
-          slug: product.slug,
-          category: product.category,
-          name_en: product.nameEn,
-          name_ar: product.nameAr,
-          topping_en: product.toppingEn,
-          topping_ar: product.toppingAr,
-          topping_price: product.toppingPrice,
-          small_price: product.smallPrice,
-          medium_price: product.mediumPrice,
-          description_en: product.descriptionEn,
-          description_ar: product.descriptionAr,
-          badge_en: product.badgeEn ?? null,
-          badge_ar: product.badgeAr ?? null,
-          image: product.image,
-          under_topping_layer_image: product.underToppingLayerImage ?? null,
-          topping_layer_image: product.toppingLayerImage ?? null,
-          layer_accent: product.layerAccent ?? "#632713",
-          default_view: product.defaultView ?? "photo",
-          is_active: product.isActive !== false,
-          sort_order: product.sortOrder ?? 99,
-        })
+        .insert(insertPayload)
         .select("*")
         .single();
+
+      if (error && isMissingColumnError(error, "is_out_of_stock")) {
+        delete insertPayload.is_out_of_stock;
+        const baseAccent = String(insertPayload.layer_accent || "#632713").replace(
+          PRODUCT_OUT_TAG,
+          ""
+        );
+        insertPayload.layer_accent = product.isOutOfStock
+          ? `${baseAccent}${PRODUCT_OUT_TAG}`
+          : baseAccent;
+        const retry = await supabase
+          .from("products")
+          .insert(insertPayload)
+          .select("*")
+          .single();
+        data = retry.data;
+        error = retry.error;
+      }
 
       if (error) {
         throw new Error(error.message);
@@ -1328,14 +1387,43 @@ export async function updateProductRecord(
       if (patch.layerAccent !== undefined) dbPatch.layer_accent = patch.layerAccent;
       if (patch.defaultView !== undefined) dbPatch.default_view = patch.defaultView;
       if (patch.isActive !== undefined) dbPatch.is_active = Boolean(patch.isActive);
+      if (patch.isOutOfStock !== undefined)
+        dbPatch.is_out_of_stock = Boolean(patch.isOutOfStock);
       if (patch.sortOrder !== undefined) dbPatch.sort_order = Number(patch.sortOrder);
 
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from("products")
         .update(dbPatch)
         .eq("id", id)
         .select("*")
         .maybeSingle();
+
+      if (error && isMissingColumnError(error, "is_out_of_stock")) {
+        const wantOutOfStock = Boolean(patch.isOutOfStock);
+        delete dbPatch.is_out_of_stock;
+        const { data: currRow } = await supabase
+          .from("products")
+          .select("layer_accent")
+          .eq("id", id)
+          .maybeSingle();
+        const currAccent = String(
+          dbPatch.layer_accent ?? currRow?.layer_accent ?? "#632713"
+        )
+          .replace(PRODUCT_OUT_TAG, "")
+          .trim() || "#632713";
+        dbPatch.layer_accent = wantOutOfStock
+          ? `${currAccent}${PRODUCT_OUT_TAG}`
+          : currAccent;
+
+        const retry = await supabase
+          .from("products")
+          .update(dbPatch)
+          .eq("id", id)
+          .select("*")
+          .maybeSingle();
+        data = retry.data;
+        error = retry.error;
+      }
 
       if (error) throw new Error(error.message);
       return data ? mapProductRow(data as Record<string, unknown>) : null;
@@ -1405,6 +1493,7 @@ export async function createExtraRecord(
     price: Math.max(0, Math.round(Number(input.price) || 0)),
     category: input.category || "sauce",
     isActive: input.isActive !== false,
+    isOutOfStock: Boolean(input.isOutOfStock),
     sortOrder: Number(input.sortOrder ?? 99),
   };
 
@@ -1413,21 +1502,40 @@ export async function createExtraRecord(
       "x-kixol-admin-token": admin.tokenHash,
     });
     if (supabase) {
-      const { data, error } = await supabase
+      const extraInsert: Record<string, unknown> = {
+        id: extra.id,
+        name_en: extra.nameEn,
+        name_ar: extra.nameAr,
+        description_en: extra.descriptionEn,
+        description_ar: extra.descriptionAr,
+        price: extra.price,
+        category: extra.category,
+        is_active: extra.isActive !== false,
+        is_out_of_stock: Boolean(extra.isOutOfStock),
+        sort_order: extra.sortOrder ?? 99,
+      };
+      let { data, error } = await supabase
         .from("extra_toppings")
-        .insert({
-          id: extra.id,
-          name_en: extra.nameEn,
-          name_ar: extra.nameAr,
-          description_en: extra.descriptionEn,
-          description_ar: extra.descriptionAr,
-          price: extra.price,
-          category: extra.category,
-          is_active: extra.isActive !== false,
-          sort_order: extra.sortOrder ?? 99,
-        })
+        .insert(extraInsert)
         .select("*")
         .single();
+      if (error && isMissingColumnError(error, "is_out_of_stock")) {
+        delete extraInsert.is_out_of_stock;
+        const cleanDesc = String(extraInsert.description_en || "").replace(
+          /\s*\[OUT_OF_STOCK\]/g,
+          ""
+        );
+        extraInsert.description_en = extra.isOutOfStock
+          ? `${cleanDesc}${EXTRA_OUT_TAG}`.trim()
+          : cleanDesc;
+        const retry = await supabase
+          .from("extra_toppings")
+          .insert(extraInsert)
+          .select("*")
+          .single();
+        data = retry.data;
+        error = retry.error;
+      }
       if (error) throw new Error(error.message);
       return mapExtraRow(data as Record<string, unknown>);
     }
@@ -1461,14 +1569,41 @@ export async function updateExtraRecord(
         dbPatch.price = Math.max(0, Math.round(Number(patch.price) || 0));
       if (patch.category !== undefined) dbPatch.category = patch.category;
       if (patch.isActive !== undefined) dbPatch.is_active = Boolean(patch.isActive);
+      if (patch.isOutOfStock !== undefined)
+        dbPatch.is_out_of_stock = Boolean(patch.isOutOfStock);
       if (patch.sortOrder !== undefined) dbPatch.sort_order = Number(patch.sortOrder);
 
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from("extra_toppings")
         .update(dbPatch)
         .eq("id", id)
         .select("*")
         .maybeSingle();
+      if (error && isMissingColumnError(error, "is_out_of_stock")) {
+        const wantOut = Boolean(patch.isOutOfStock);
+        delete dbPatch.is_out_of_stock;
+        const { data: currEx } = await supabase
+          .from("extra_toppings")
+          .select("description_en")
+          .eq("id", id)
+          .maybeSingle();
+        const baseDesc = String(
+          dbPatch.description_en ?? currEx?.description_en ?? ""
+        )
+          .replace(/\s*\[OUT_OF_STOCK\]/g, "")
+          .trim();
+        dbPatch.description_en = wantOut
+          ? `${baseDesc}${EXTRA_OUT_TAG}`.trim()
+          : baseDesc;
+        const retry = await supabase
+          .from("extra_toppings")
+          .update(dbPatch)
+          .eq("id", id)
+          .select("*")
+          .maybeSingle();
+        data = retry.data;
+        error = retry.error;
+      }
       if (error) throw new Error(error.message);
       return data ? mapExtraRow(data as Record<string, unknown>) : null;
     }

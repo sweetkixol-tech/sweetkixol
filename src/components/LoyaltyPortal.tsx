@@ -700,6 +700,34 @@ export function LoyaltyPortal({ fromQrScan = false }: LoyaltyPortalProps) {
             ? "بعد ٩ مرات شراء تاخد واحدة مجاناً 🎁 + إشعار خصم ٥٠٪ يوم عيد ميلادك 🎂"
             : "Buy 9, Get 1 FREE 🎁 + Automatic 50% OFF notification on your birthday 🎂"}
         </p>
+
+        {/* Visual 3-Perks Strip for Instant Customer Clarity */}
+        <div className="mt-4 grid grid-cols-3 gap-2 text-center">
+          <div className="rounded-2xl border border-[#EAD8C5] bg-[#FFFBF4] px-2 py-2.5">
+            <p dir="ltr" className="text-xs sm:text-sm font-black text-[#632713]">
+              🎁 9 + 1
+            </p>
+            <p className="text-[10px] font-bold text-[#7D5540]">
+              {isAr ? "الـ ١٠ مجاناً" : "10th Cake FREE"}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-[#C67D3B]/40 bg-[#FDD6B7]/35 px-2 py-2.5">
+            <p dir="ltr" className="text-xs sm:text-sm font-black text-[#632713]">
+              🎂 50% OFF
+            </p>
+            <p className="text-[10px] font-bold text-[#7D5540]">
+              {isAr ? "يوم عيد ميلادك" : "On Your Birthday"}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-[#EAD8C5] bg-[#FFFBF4] px-2 py-2.5">
+            <p className="text-xs sm:text-sm font-black text-[#632713]">
+              ⚡ {isAr ? "١٠ ثواني" : "10 Sec"}
+            </p>
+            <p className="text-[10px] font-bold text-[#7D5540]">
+              {isAr ? "بدون إيميل" : "Phone Only"}
+            </p>
+          </div>
+        </div>
       </div>
 
       <div className="rounded-3xl border-2 border-[#EAD8C5] bg-[#FFFBF4] p-6 sm:p-8 shadow-xl shadow-[#632713]/8">

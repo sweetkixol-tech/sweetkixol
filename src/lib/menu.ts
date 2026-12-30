@@ -59,6 +59,30 @@ export const EXTRA_TOPPING_LAYER_MAP: Record<string, string> = {
   "extra-kinder-bueno": LAYER_IMAGES.toppings.kinderBueno,
 };
 
+export const REMOVED_PLACEHOLDER_PRODUCT_IMAGES = new Set([
+  "/images/products/original-plain.jpg",
+  "/images/products/pagmen-chocolate.jpg",
+  "/images/products/lotus-biscoff.jpg",
+  "/images/products/nutella-sauce.jpg",
+  "/images/products/kinder-sauce.jpg",
+  "/images/products/kitkat-bar.jpg",
+  "/images/products/kinder-bueno.jpg",
+  "/images/products/classic-ganache.jpg",
+  "/images/products/hero-layer-cake.jpg",
+  "/images/products/family-tray.jpg",
+]);
+
+/**
+ * Returns true ONLY when a product has a real uploaded/assigned static photo
+ * (otherwise customers see the animated 14-layer view exclusively).
+ */
+export function hasRealProductPhoto(product?: { image?: string | null } | null): boolean {
+  const img = String(product?.image || "").trim();
+  if (!img) return false;
+  if (REMOVED_PLACEHOLDER_PRODUCT_IMAGES.has(img)) return false;
+  return img.startsWith("/images/") || img.startsWith("/api/static-images/");
+}
+
 export const PRODUCTS: ProductItem[] = [
   {
     id: "original-plain",
@@ -77,7 +101,7 @@ export const PRODUCTS: ProductItem[] = [
       "٣ أدوار متكررة من البسكوت الباودر والبسكوت السليم وكريمة التشيز كيك الفلافي، متزينة ببسكوت كوفي جوي مكسر.",
     badgeEn: "Original Base",
     badgeAr: "الأصلي",
-    image: "/images/products/original-plain.jpg",
+    image: "",
     layerAccent: "#632713",
   },
   {
@@ -97,7 +121,7 @@ export const PRODUCTS: ProductItem[] = [
       "٣ أدوار بسكوت باودر وبسكوت بني سليم وكريمة تشيز كيك + كوفي جوي مكسر، متغرقة بصوص شوكولاتة باجمن البلجيكية الدافئة.",
     badgeEn: "Choco Lover",
     badgeAr: "لعشاق الشوكولاتة",
-    image: "/images/products/pagmen-chocolate.jpg",
+    image: "",
     toppingLayerImage: LAYER_IMAGES.toppings.pagmen,
     layerAccent: "#4A1E10",
   },
@@ -118,7 +142,7 @@ export const PRODUCTS: ProductItem[] = [
       "٣ أدوار بسكوت باودر وبسكوت بني سليم وكريمة تشيز كيك + كوفي جوي مكسر، مع طبقة غنية من صوص اللوتس المكرمل.",
     badgeEn: "Best Seller",
     badgeAr: "الأكثر طلباً",
-    image: "/images/products/lotus-biscoff.jpg",
+    image: "",
     toppingLayerImage: LAYER_IMAGES.toppings.lotus,
     layerAccent: "#C67D3B",
   },
@@ -137,7 +161,7 @@ export const PRODUCTS: ProductItem[] = [
       "3 tiers of biscuit powder, dark biscuits & velvety cheesecake cream + crunchy Coffee Joy shards topped with silky hazelnut Nutella.",
     descriptionAr:
       "٣ أدوار بسكوت باودر وبسكوت بني سليم وكريمة تشيز كيك + كوفي جوي مكسر، متزينة بصوص النوتيلا الغني بالبندق.",
-    image: "/images/products/nutella-sauce.jpg",
+    image: "",
     toppingLayerImage: LAYER_IMAGES.toppings.nutella,
     layerAccent: "#5B2B15",
   },
@@ -158,7 +182,7 @@ export const PRODUCTS: ProductItem[] = [
       "٣ أدوار بسكوت باودر وبسكوت بني سليم وكريمة تشيز كيك + كوفي جوي مكسر، مع صوص الكيندر الكريمي بالحليب والبندق.",
     badgeEn: "Fan Favorite",
     badgeAr: "المفضل للجميع",
-    image: "/images/products/kinder-sauce.jpg",
+    image: "",
     toppingLayerImage: LAYER_IMAGES.toppings.kinderSauce,
     layerAccent: "#D8B07D",
   },
@@ -177,7 +201,7 @@ export const PRODUCTS: ProductItem[] = [
       "3 tiers of biscuit powder, whole biscuits & fluffy cheesecake cream + cracked Coffee Joy drenched in liquid Belgian chocolate & crispy KitKat bars.",
     descriptionAr:
       "٣ أدوار بسكوت باودر وبسكوت سليم وكريمة فلافي + كوفي جوي مكسر، متغرقة شوكولاتة بلجيكي سائلة وفوقها أصابع كيت كات مقرمشة.",
-    image: "/images/products/kitkat-bar.jpg",
+    image: "",
     underToppingLayerImage: LAYER_IMAGES.toppings.pagmen,
     toppingLayerImage: LAYER_IMAGES.toppings.kitkat,
     layerAccent: "#7A2D18",
@@ -199,7 +223,7 @@ export const PRODUCTS: ProductItem[] = [
       "٣ أدوار بسكوت باودر وبسكوت سليم وكريمة فلافي + كوفي جوي مكسر، متغرقة شوكولاتة بلجيكي سائلة وفوقها قطع كيندر بوينو المقرمشة.",
     badgeEn: "Signature Hit",
     badgeAr: "الأكثر مبيعاً",
-    image: "/images/products/kinder-bueno.jpg",
+    image: "",
     underToppingLayerImage: LAYER_IMAGES.toppings.pagmen,
     toppingLayerImage: LAYER_IMAGES.toppings.kinderBueno,
     layerAccent: "#9C5A2B",

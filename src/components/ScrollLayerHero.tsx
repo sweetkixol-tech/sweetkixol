@@ -393,6 +393,7 @@ export function ScrollLayerHero() {
   const scrollCueOpacity = useTransform(smooth, [0, 0.22], [1, 0]);
 
   const handleQuickOrderHero = () => {
+    if (activeFlavor.isOutOfStock) return;
     addToCart(activeFlavor, "small", [], { openDrawer: false });
     setAddedHero(true);
     setTimeout(() => setAddedHero(false), 1200);
@@ -764,7 +765,11 @@ export function ScrollLayerHero() {
                         active ? "text-[#FDD6B7]" : "text-[#C67D3B]"
                       }`}
                     >
-                      {flavor.smallPrice}
+                      {flavor.isOutOfStock
+                        ? isAr
+                          ? "نفذ"
+                          : "Out"
+                        : flavor.smallPrice}
                     </span>
                   </motion.button>
                 );
@@ -776,15 +781,20 @@ export function ScrollLayerHero() {
               <div className="flex flex-1 items-center gap-2 min-w-0">
                 <motion.button
                   type="button"
-                  whileTap={{ scale: 0.96 }}
+                  disabled={Boolean(activeFlavor.isOutOfStock)}
+                  whileTap={activeFlavor.isOutOfStock ? undefined : { scale: 0.96 }}
                   onClick={handleQuickOrderHero}
                   className={`flex flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-full px-4 sm:px-5 py-2.5 text-xs sm:text-sm font-black shadow-md transition ${
-                    addedHero
-                      ? "bg-emerald-700 text-white"
-                      : "bg-[#632713] text-[#FFF6E9] hover:bg-[#491B0C]"
+                    activeFlavor.isOutOfStock
+                      ? "bg-[#EAD8C5] text-[#7D5540] cursor-not-allowed shadow-none"
+                      : addedHero
+                        ? "bg-emerald-700 text-white"
+                        : "bg-[#632713] text-[#FFF6E9] hover:bg-[#491B0C]"
                   }`}
                 >
-                  {addedHero ? (
+                  {activeFlavor.isOutOfStock ? (
+                    <span>{isAr ? "نفذت الكمية مؤقتاً" : "Temporarily Out of Stock"}</span>
+                  ) : addedHero ? (
                     <>
                       <Check className="h-4 w-4" />
                       <span>{isAr ? "تمت الإضافة للسلة!" : "Added to Bag!"}</span>

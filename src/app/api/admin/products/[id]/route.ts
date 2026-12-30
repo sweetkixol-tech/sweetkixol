@@ -25,8 +25,9 @@ export async function PATCH(
     const body = await request.json();
     if (
       body.image !== undefined &&
-      (!String(body.image).startsWith("/images/") &&
-        !String(body.image).startsWith("/api/static-images/"))
+      String(body.image).trim() !== "" &&
+      !String(body.image).startsWith("/images/") &&
+      !String(body.image).startsWith("/api/static-images/")
     ) {
       return NextResponse.json(
         {

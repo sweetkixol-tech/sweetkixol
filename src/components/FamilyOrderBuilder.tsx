@@ -16,11 +16,13 @@ import {
   Users,
 } from "lucide-react";
 import { useApp } from "./AppProvider";
+import { ItemLayersVisual } from "./ItemLayersVisual";
 import {
   BRAND,
   FAMILY_BASE_TOPPINGS,
   FAMILY_TRAYS,
   PICKUP_TIME_SLOTS,
+  PRODUCTS,
 } from "@/lib/menu";
 import {
   formatLocalDate,
@@ -412,14 +414,21 @@ export function FamilyOrderBuilder() {
       {/* STEP 1: Select Family Size Order + Mandatory Tomorrow+ Date */}
       {step === 1 && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          {/* Left Preview Photo & Rules */}
+          {/* Left Preview Visual (Live Animated Layers Showcase — no placeholder static photo!) */}
           <div className="lg:col-span-5">
             <div className="overflow-hidden rounded-3xl border border-[#EAD8C5] bg-[#FFFBF4] shadow-sm">
-              <img
-                src="/images/products/family-tray.jpg"
-                alt="Kixol Family Size Tray"
-                className="aspect-[16/10] sm:aspect-4/3 w-full object-cover"
-              />
+              <div className="relative aspect-[16/11] sm:aspect-4/3 w-full">
+                <ItemLayersVisual
+                  product={PRODUCTS[2]}
+                  isAr={isAr}
+                  expanded
+                  compact
+                  showLabels
+                />
+                <span className="absolute top-3 start-3 z-[85] rounded-full bg-[#332300] px-3 py-1 text-[10px] font-black text-[#FDD6B7] shadow">
+                  {isAr ? "سايز العيلة • ٦–١٢ فرد" : "FAMILY SIZE • 6–12 SERVINGS"}
+                </span>
+              </div>
               <div className="p-4 sm:p-5">
                 <div className="inline-flex items-center gap-1.5 rounded-full bg-[#332300] px-3 py-1 text-[11px] font-extrabold text-[#FDD6B7]">
                   <CalendarClock className="h-3.5 w-3.5" />
@@ -746,19 +755,29 @@ export function FamilyOrderBuilder() {
               <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
                 {filteredExtras.map((extra) => {
                   const qty = extraCounts[extra.id] || 0;
+                  const extraOut = Boolean(extra.isOutOfStock);
                   return (
                     <div
                       key={extra.id}
                       className={`flex flex-col justify-between rounded-2xl border p-3 sm:p-3.5 transition ${
-                        qty > 0
-                          ? "border-[#632713] bg-[#FFF6E9] shadow-xs"
-                          : "border-[#EAD8C5] bg-white"
+                        extraOut
+                          ? "border-dashed border-[#D9BEA4] bg-[#FFF6E9]/60 opacity-65"
+                          : qty > 0
+                            ? "border-[#632713] bg-[#FFF6E9] shadow-xs"
+                            : "border-[#EAD8C5] bg-white"
                       }`}
                     >
                       <div>
-                        <span className="inline-block rounded-full bg-[#FDD6B7]/70 px-2 py-0.5 text-[10px] sm:text-xs font-black text-[#632713]">
-                          +{extra.price} {isAr ? "ج.م" : "EGP"}
-                        </span>
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="inline-block rounded-full bg-[#FDD6B7]/70 px-2 py-0.5 text-[10px] sm:text-xs font-black text-[#632713]">
+                            +{extra.price} {isAr ? "ج.م" : "EGP"}
+                          </span>
+                          {extraOut && (
+                            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[9px] font-black text-amber-900">
+                              {isAr ? "نفذت الكمية" : "Out of Stock"}
+                            </span>
+                          )}
+                        </div>
                         <h4 className="mt-1.5 text-xs sm:text-sm font-extrabold leading-snug text-[#632713]">
                           {isAr ? extra.nameAr : extra.nameEn}
                         </h4>
@@ -768,7 +787,11 @@ export function FamilyOrderBuilder() {
                       </div>
 
                       <div className="mt-2.5 flex items-center justify-end">
-                        {qty > 0 ? (
+                        {extraOut ? (
+                          <span className="inline-flex w-full items-center justify-center rounded-full border border-dashed border-[#D9BEA4] py-1.5 text-[11px] font-bold text-[#7D5540]">
+                            {isAr ? "غير متوفر حالياً" : "Unavailable"}
+                          </span>
+                        ) : qty > 0 ? (
                           <div className="inline-flex w-full sm:w-auto items-center justify-between sm:justify-center gap-2 rounded-full bg-[#632713] px-2.5 py-1 text-[#FFF6E9]">
                             <button
                               type="button"

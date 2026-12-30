@@ -66,16 +66,18 @@ create table if not exists public.products (
   description_ar text not null default '',
   badge_en text,
   badge_ar text,
-  image text not null,
+  image text not null default '',
   under_topping_layer_image text,
   topping_layer_image text,
   layer_accent text default '#632713',
   default_view text not null default 'layers' check (default_view in ('layers', 'photo')),
   is_active boolean not null default true,
+  is_out_of_stock boolean not null default false,
   sort_order integer not null default 0,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+alter table public.products add column if not exists is_out_of_stock boolean not null default false;
 create index if not exists idx_products_active_sort on public.products(is_active, sort_order);
 
 -- 5. EXTRA TOPPINGS & ADD-ONS
@@ -88,10 +90,12 @@ create table if not exists public.extra_toppings (
   price integer not null check (price >= 0),
   category text not null default 'sauce' check (category in ('sauce', 'bar', 'special')),
   is_active boolean not null default true,
+  is_out_of_stock boolean not null default false,
   sort_order integer not null default 0,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+alter table public.extra_toppings add column if not exists is_out_of_stock boolean not null default false;
 create index if not exists idx_extra_toppings_active_sort on public.extra_toppings(is_active, sort_order);
 
 -- 6. LOYALTY QR CUSTOMERS (Name, Phone & Birthday — email optional/not required)
@@ -651,7 +655,7 @@ insert into public.products (
   '3 repeating tiers of loose biscuit powder, whole biscuits & ultra-fluffy cheesecake cream, topped with crispy cracked Coffee Joy.',
   '٣ أدوار متكررة من البسكوت الباودر والبسكوت السليم وكريمة التشيز كيك الفلافي، متزينة ببسكوت كوفي جوي مكسر.',
   'Original Base', 'الأصلي',
-  '/images/products/original-plain.jpg', null, null,
+  '', null, null,
   '#632713', 'layers', true, 1
 ),
 (
@@ -662,7 +666,7 @@ insert into public.products (
   '3 tiers of biscuit powder, whole biscuits & cheesecake cream + crunchy cracked Coffee Joy finished with molten Pagmen Belgian chocolate.',
   '٣ أدوار بسكوت باودر وبسكوت سليم وكريمة تشيز كيك + كوفي جوي مكسر، متغرقة بصوص شوكولاتة باجمن البلجيكية الدافئة.',
   'Choco Lover', 'لعشاق الشوكولاتة',
-  '/images/products/pagmen-chocolate.jpg', null, '/images/layers/topping-pagmen.png',
+  '', null, '/images/layers/topping-pagmen.png',
   '#4A1E10', 'layers', true, 2
 ),
 (
@@ -673,7 +677,7 @@ insert into public.products (
   '3 tiers of biscuit powder, whole biscuits & cheesecake cream + cracked Coffee Joy topped generously with caramelized Lotus Biscoff sauce.',
   '٣ أدوار بسكوت باودر وبسكوت سليم وكريمة تشيز كيك + كوفي جوي مكسر، مع طبقة غنية من صوص اللوتس المكرمل.',
   'Best Seller', 'الأكثر طلباً',
-  '/images/products/lotus-biscoff.jpg', null, '/images/layers/topping-lotus.png',
+  '', null, '/images/layers/topping-lotus.png',
   '#C67D3B', 'layers', true, 3
 ),
 (
@@ -684,7 +688,7 @@ insert into public.products (
   '3 tiers of biscuit powder, whole biscuits & velvety cheesecake cream + crunchy Coffee Joy shards topped with silky hazelnut Nutella.',
   '٣ أدوار بسكوت باودر وبسكوت سليم وكريمة تشيز كيك + كوفي جوي مكسر، متزينة بصوص النوتيلا الغني بالبندق.',
   null, null,
-  '/images/products/nutella-sauce.jpg', null, '/images/layers/topping-nutella.png',
+  '', null, '/images/layers/topping-nutella.png',
   '#5B2B15', 'layers', true, 4
 ),
 (
@@ -695,7 +699,7 @@ insert into public.products (
   '3 tiers of biscuit powder, whole biscuits & cheesecake cream + cracked Coffee Joy drizzled with creamy golden-beige Morgan Kinder hazelnut sauce.',
   '٣ أدوار بسكوت باودر وبسكوت سليم وكريمة تشيز كيك + كوفي جوي مكسر، مع صوص الكيندر الكريمي بالبندق.',
   'Fan Favorite', 'المفضل للجميع',
-  '/images/products/kinder-sauce.jpg', null, '/images/layers/topping-kinder-sauce.png?v=morgan',
+  '', null, '/images/layers/topping-kinder-sauce.png?v=morgan',
   '#D8B07D', 'layers', true, 5
 ),
 (
@@ -706,7 +710,7 @@ insert into public.products (
   '3 tiers of biscuit powder, whole biscuits & fluffy cheesecake cream + cracked Coffee Joy drenched in liquid Belgian chocolate & crispy KitKat bars.',
   '٣ أدوار بسكوت باودر وبسكوت سليم وكريمة فلافي + كوفي جوي مكسر، متغرقة شوكولاتة بلجيكي سائلة وفوقها أصابع كيت كات مقرمشة.',
   null, null,
-  '/images/products/kitkat-bar.jpg', '/images/layers/topping-pagmen.png', '/images/layers/topping-kitkat.png',
+  '', '/images/layers/topping-pagmen.png', '/images/layers/topping-kitkat.png',
   '#7A2D18', 'layers', true, 6
 ),
 (
@@ -717,10 +721,24 @@ insert into public.products (
   '3 tiers of biscuit powder, whole biscuits & fluffy cheesecake cream + cracked Coffee Joy drenched in liquid Belgian chocolate & crisp Kinder Bueno bars.',
   '٣ أدوار بسكوت باودر وبسكوت سليم وكريمة فلافي + كوفي جوي مكسر، متغرقة شوكولاتة بلجيكي سائلة وفوقها قطع كيندر بوينو المقرمشة.',
   'Signature Hit', 'الأكثر مبيعاً',
-  '/images/products/kinder-bueno.jpg', '/images/layers/topping-pagmen.png', '/images/layers/topping-kinder-bueno.png',
+  '', '/images/layers/topping-pagmen.png', '/images/layers/topping-kinder-bueno.png',
   '#9C5A2B', 'layers', true, 7
 )
 on conflict (id) do nothing;
+
+-- Clear removed placeholder product photos on existing databases so layers show until real photos are uploaded
+update public.products
+set image = '', default_view = 'layers'
+where image in (
+  '/images/products/original-plain.jpg',
+  '/images/products/pagmen-chocolate.jpg',
+  '/images/products/lotus-biscoff.jpg',
+  '/images/products/nutella-sauce.jpg',
+  '/images/products/kinder-sauce.jpg',
+  '/images/products/kitkat-bar.jpg',
+  '/images/products/kinder-bueno.jpg',
+  '/images/products/classic-ganache.jpg'
+);
 
 insert into public.extra_toppings (
   id, name_en, name_ar, description_en, description_ar, price, category, is_active, sort_order

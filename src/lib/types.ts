@@ -23,6 +23,7 @@ export interface ProductItem {
   layerAccent?: string;
   defaultView?: "layers" | "photo";
   isActive?: boolean;
+  isOutOfStock?: boolean;
   sortOrder?: number;
 }
 
@@ -35,6 +36,7 @@ export interface ExtraAddon {
   price: number;
   category: "sauce" | "bar" | "special";
   isActive?: boolean;
+  isOutOfStock?: boolean;
   sortOrder?: number;
 }
 

@@ -17,7 +17,8 @@ import { useApp } from "@/components/AppProvider";
 import { ScrollLayerHero } from "@/components/ScrollLayerHero";
 import { BrandMarqueeAndJourney } from "@/components/BrandMarqueeAndJourney";
 import { MenuShowcase } from "@/components/MenuShowcase";
-import { BRAND } from "@/lib/menu";
+import { ItemLayersVisual } from "@/components/ItemLayersVisual";
+import { BRAND, PRODUCTS } from "@/lib/menu";
 
 export default function MenuPage() {
   const { lang, customer, setQuickQrOpen } = useApp();
@@ -95,15 +96,13 @@ export default function MenuPage() {
           className="overflow-hidden rounded-3xl sm:rounded-[2rem] border-2 border-[#EAD8C5] bg-[#FFFBF4] shadow-lg"
         >
           <div className="grid grid-cols-1 items-center lg:grid-cols-12">
-            <div className="lg:col-span-6 h-full overflow-hidden">
-              <motion.img
-                whileHover={{ scale: 1.04 }}
-                transition={{ duration: 0.5 }}
-                src="/images/products/family-tray.jpg"
-                alt="Kixol Family Size Tray"
-                loading="lazy"
-                decoding="async"
-                className="aspect-[16/10] lg:aspect-auto lg:h-full lg:min-h-[280px] w-full object-cover"
+            <div className="lg:col-span-6 h-full min-h-[260px] sm:min-h-[320px] overflow-hidden relative">
+              <ItemLayersVisual
+                product={PRODUCTS[2]}
+                isAr={isAr}
+                expanded
+                compact={false}
+                showLabels
               />
             </div>
             <div className="lg:col-span-6 p-5 sm:p-10 space-y-3.5 sm:space-y-4">

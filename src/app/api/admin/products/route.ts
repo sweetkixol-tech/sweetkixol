@@ -55,8 +55,9 @@ export async function POST(request: NextRequest) {
     }
 
     if (
-      !image ||
-      (!image.startsWith("/images/") && !image.startsWith("/api/static-images/"))
+      image &&
+      !image.startsWith("/images/") &&
+      !image.startsWith("/api/static-images/")
     ) {
       return NextResponse.json(
         {
@@ -94,8 +95,10 @@ export async function POST(request: NextRequest) {
           ? String(body.toppingLayerImage)
           : undefined,
         layerAccent: body.layerAccent ? String(body.layerAccent) : "#632713",
-        defaultView: body.defaultView === "layers" ? "layers" : "photo",
+        defaultView:
+          image && body.defaultView === "photo" ? "photo" : "layers",
         isActive: body.isActive !== false,
+        isOutOfStock: Boolean(body.isOutOfStock),
         sortOrder:
           body.sortOrder !== undefined ? Number(body.sortOrder) : undefined,
       },

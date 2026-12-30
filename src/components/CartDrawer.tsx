@@ -19,7 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { useApp } from "./AppProvider";
-import { BRAND, PICKUP_TIME_SLOTS } from "@/lib/menu";
+import { BRAND, PICKUP_TIME_SLOTS, hasRealProductPhoto } from "@/lib/menu";
 import { getTodayDateString } from "@/lib/dates";
 import type { CustomerView, Reservation } from "@/lib/types";
 
@@ -441,6 +441,27 @@ export function CartDrawer() {
               onSubmit={handleSubmit}
               className="space-y-4"
             >
+              {/* Loyalty Stamp Motivation Banner for Logged-In Members */}
+              {customer && (
+                <div className="flex items-center justify-between gap-2 rounded-2xl bg-[#332300] px-3.5 py-2.5 text-[11px] font-bold text-[#FDD6B7]">
+                  <span className="flex items-center gap-1.5">
+                    <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      {customer.freeRewardsAvailable > 0
+                        ? isAr
+                          ? `🎉 لديك ${customer.freeRewardsAvailable} كيك مجاني جاهز للاستلام في الفرع!`
+                          : `🎉 You have ${customer.freeRewardsAvailable} FREE cake ready at pickup!`
+                        : isAr
+                          ? `أختامك الحالية ${customer.stamps}/${customer.stampsForFree} — ورّي بار كودك عند الاستلام!`
+                          : `Your stamps: ${customer.stamps}/${customer.stampsForFree} — flash QR at pickup!`}
+                    </span>
+                  </span>
+                  <span dir="ltr" className="shrink-0 font-mono text-[10px] opacity-90">
+                    {customer.memberCode}
+                  </span>
+                </div>
+              )}
+
               {/* Cart Items */}
               <div className="space-y-2.5">
                 {cart.map((item) => {
@@ -449,16 +470,30 @@ export function CartDrawer() {
                     0
                   );
                   const lineTotal = (item.unitPrice + perItemExtras) * item.quantity;
+                  const itemHasPhoto = hasRealProductPhoto(item.product);
                   return (
                     <div
                       key={item.key}
                       className="flex gap-3 rounded-2xl border border-[#EAD8C5] bg-[#FFFBF4] p-3"
                     >
-                      <img
-                        src={item.product.image}
-                        alt={item.product.nameEn}
-                        className="h-16 w-16 rounded-xl object-cover shrink-0 border border-[#EAD8C5]"
-                      />
+                      {itemHasPhoto ? (
+                        <img
+                          src={item.product.image}
+                          alt={item.product.nameEn}
+                          className="h-16 w-16 rounded-xl object-cover shrink-0 border border-[#EAD8C5]"
+                        />
+                      ) : (
+                        <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl border border-[#EAD8C5] bg-gradient-to-b from-[#FFF9F0] to-[#EED5BA] p-1.5">
+                          <img
+                            src={
+                              item.product.toppingLayerImage ||
+                              "/images/layers/layer-coffee-joy-cracked.png"
+                            }
+                            alt={item.product.nameEn}
+                            className="max-h-full w-full object-contain"
+                          />
+                        </div>
+                      )}
                       <div className="flex-1 min-w-0">
                         <div className="flex items-start justify-between gap-2">
                           <h4 className="text-sm font-extrabold text-[#632713] leading-snug">
@@ -529,13 +564,16 @@ export function CartDrawer() {
                 <div className="grid grid-cols-2 gap-1.5">
                   {extraToppings.slice(0, 6).map((extra) => {
                     const qty = selectedExtras[extra.id] || 0;
+                    const extraOut = Boolean(extra.isOutOfStock);
                     return (
                       <div
                         key={extra.id}
                         className={`flex items-center justify-between rounded-xl px-2.5 py-1.5 text-[11px] border ${
-                          qty > 0
-                            ? "border-[#632713] bg-[#FDD6B7]/40"
-                            : "border-[#EAD8C5] bg-[#FFF6E9]"
+                          extraOut
+                            ? "border-dashed border-[#D9BEA4] bg-[#FFF6E9]/60 opacity-60"
+                            : qty > 0
+                              ? "border-[#632713] bg-[#FDD6B7]/40"
+                              : "border-[#EAD8C5] bg-[#FFF6E9]"
                         }`}
                       >
                         <div className="min-w-0">
@@ -545,32 +583,38 @@ export function CartDrawer() {
                               : extra.nameEn.replace("Extra ", "")}
                           </p>
                           <p className="text-[10px] text-[#7D5540]">
-                            +{extra.price}
+                            {extraOut
+                              ? isAr
+                                ? "نفذ"
+                                : "Out"
+                              : `+${extra.price}`}
                           </p>
                         </div>
-                        <div className="flex items-center gap-1 shrink-0">
-                          {qty > 0 && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => adjustExtra(extra.id, -1)}
-                                className="flex h-5 w-5 items-center justify-center rounded-full bg-white border border-[#EAD8C5]"
-                              >
-                                <Minus className="h-2.5 w-2.5" />
-                              </button>
-                              <span className="font-black text-[11px]">
-                                {qty}
-                              </span>
-                            </>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => adjustExtra(extra.id, 1)}
-                            className="flex h-5 w-5 items-center justify-center rounded-full bg-[#632713] text-[#FFF6E9]"
-                          >
-                            <Plus className="h-2.5 w-2.5" />
-                          </button>
-                        </div>
+                        {!extraOut && (
+                          <div className="flex items-center gap-1 shrink-0">
+                            {qty > 0 && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => adjustExtra(extra.id, -1)}
+                                  className="flex h-5 w-5 items-center justify-center rounded-full bg-white border border-[#EAD8C5]"
+                                >
+                                  <Minus className="h-2.5 w-2.5" />
+                                </button>
+                                <span className="font-black text-[11px]">
+                                  {qty}
+                                </span>
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => adjustExtra(extra.id, 1)}
+                              className="flex h-5 w-5 items-center justify-center rounded-full bg-[#632713] text-[#FFF6E9]"
+                            >
+                              <Plus className="h-2.5 w-2.5" />
+                            </button>
+                          </div>
+                        )}
                       </div>
                     );
                   })}

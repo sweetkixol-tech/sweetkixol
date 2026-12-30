@@ -3,18 +3,20 @@
 import React, { useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  Ban,
   Camera,
   Check,
   FileText,
   Layers,
   Plus,
+  Search,
   SlidersHorizontal,
   Sparkles,
 } from "lucide-react";
 import { useApp } from "./AppProvider";
 import { ProductQuickSheet } from "./ProductQuickSheet";
 import { ItemLayersVisual } from "./ItemLayersVisual";
-import { BRAND } from "@/lib/menu";
+import { BRAND, hasRealProductPhoto } from "@/lib/menu";
 import type { ProductItem, SizeId } from "@/lib/types";
 
 export function MenuShowcase() {
@@ -32,14 +34,24 @@ export function MenuShowcase() {
   const [category, setCategory] = useState<"all" | "classic" | "sauce" | "bar">(
     "all"
   );
+  const [searchQuery, setSearchQuery] = useState("");
   const [cardSizes, setCardSizes] = useState<Record<string, SizeId>>({});
   const [justAddedId, setJustAddedId] = useState<string | null>(null);
   const [activeProduct, setActiveProduct] = useState<ProductItem | null>(null);
 
-  const filtered =
-    category === "all"
-      ? products
-      : products.filter((p) => p.category === category);
+  const anyProductHasRealPhoto = products.some((p) => hasRealProductPhoto(p));
+
+  const filtered = products.filter((p) => {
+    if (category !== "all" && p.category !== category) return false;
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      p.nameEn.toLowerCase().includes(q) ||
+      p.nameAr.toLowerCase().includes(q) ||
+      p.toppingEn.toLowerCase().includes(q) ||
+      p.toppingAr.toLowerCase().includes(q)
+    );
+  });
 
   const minSmall =
     products.length > 0
@@ -54,6 +66,8 @@ export function MenuShowcase() {
     cardSizes[productId] ?? globalSize;
 
   const getViewFor = (product: ProductItem): "layers" | "photo" => {
+    // Strictly show animated layers ONLY until a real static photo is uploaded for this product
+    if (!hasRealProductPhoto(product)) return "layers";
     if (cardViewOverrides[product.id]) return cardViewOverrides[product.id];
     if (globalViewOverride !== "auto") return globalViewOverride;
     return product.defaultView === "photo" ? "photo" : "layers";
@@ -80,6 +94,7 @@ export function MenuShowcase() {
 
   const handleQuickAdd = (e: React.MouseEvent, product: ProductItem) => {
     e.stopPropagation();
+    if (product.isOutOfStock) return;
     addToCart(product, getSizeFor(product.id), [], { openDrawer: false });
     setJustAddedId(product.id);
     setTimeout(() => {
@@ -110,41 +125,47 @@ export function MenuShowcase() {
             {isAr ? "اختار التوبينج المفضل واحجز" : "Pick Your Topping & Reserve"}
           </h2>
           <p className="mt-1 max-w-xl text-xs sm:text-sm text-[#7D5540]">
-            {isAr
-              ? "شاهد طبقات كل نكهة منفصلة ومتحركة — اضغط على أي منتج لتخصيص الإضافات أو بدّل لصورة العلبة."
-              : "Watch every flavor's layers float apart — tap any item to customize extras or switch to the cup photo."}
+            {anyProductHasRealPhoto
+              ? isAr
+                ? "شاهد طبقات كل نكهة منفصلة ومتحركة — اضغط على أي منتج لتخصيص الإضافات أو بدّل لصورة العلبة."
+                : "Watch every flavor's layers float apart — tap any item to customize extras or switch to the cup photo."
+              : isAr
+                ? "شاهد طبقات كل نكهة منفصلة ومتحركة — اضغط على أي منتج لتخصيص الحجم والإضافات الإكسترا."
+                : "Watch every flavor's layers float apart — tap any item to customize size and extra toppings."}
           </p>
         </div>
 
-        {/* Size Switcher + View Mode Toggle + PDF */}
+        {/* Size Switcher + Conditional Layers/Cup View Toggle + PDF */}
         <div className="flex flex-wrap items-center gap-2">
-          {/* Global Layers vs Cup Photo Toggle */}
-          <div className="inline-flex rounded-full border border-[#EAD8C5] bg-[#FFFBF4] p-1">
-            <button
-              type="button"
-              onClick={() => handleGlobalView("layers")}
-              className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-extrabold transition ${
-                globalViewOverride !== "photo"
-                  ? "bg-[#332300] text-[#FDD6B7] shadow-xs"
-                  : "text-[#632713]"
-              }`}
-            >
-              <Layers className="h-3.5 w-3.5" />
-              <span>{isAr ? "الطبقات" : "Layers"}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleGlobalView("photo")}
-              className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-extrabold transition ${
-                globalViewOverride === "photo"
-                  ? "bg-[#332300] text-[#FDD6B7] shadow-xs"
-                  : "text-[#632713]"
-              }`}
-            >
-              <Camera className="h-3.5 w-3.5" />
-              <span>{isAr ? "العلبة" : "Cup"}</span>
-            </button>
-          </div>
+          {/* Show Global Layers vs Cup Photo Toggle ONLY once at least one real photo is uploaded */}
+          {anyProductHasRealPhoto && (
+            <div className="inline-flex rounded-full border border-[#EAD8C5] bg-[#FFFBF4] p-1">
+              <button
+                type="button"
+                onClick={() => handleGlobalView("layers")}
+                className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-extrabold transition ${
+                  globalViewOverride !== "photo"
+                    ? "bg-[#332300] text-[#FDD6B7] shadow-xs"
+                    : "text-[#632713]"
+                }`}
+              >
+                <Layers className="h-3.5 w-3.5" />
+                <span>{isAr ? "الطبقات" : "Layers"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleGlobalView("photo")}
+                className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-extrabold transition ${
+                  globalViewOverride === "photo"
+                    ? "bg-[#332300] text-[#FDD6B7] shadow-xs"
+                    : "text-[#632713]"
+                }`}
+              >
+                <Camera className="h-3.5 w-3.5" />
+                <span>{isAr ? "العلبة" : "Cup"}</span>
+              </button>
+            </div>
+          )}
 
           <div className="inline-flex flex-1 sm:flex-none rounded-full border border-[#EAD8C5] bg-[#FFFBF4] p-1">
             <button
@@ -183,31 +204,44 @@ export function MenuShowcase() {
         </div>
       </motion.div>
 
-      {/* Scrollable Category Filter Pills */}
-      <div className="mt-4 flex gap-2 overflow-x-auto pb-1 no-scrollbar">
-        {[
-          {
-            id: "all" as const,
-            ar: `الكل (${products.length})`,
-            en: `All (${products.length})`,
-          },
-          { id: "classic" as const, ar: "سادة أصلي", en: "Original" },
-          { id: "sauce" as const, ar: "صوصات فاخرة", en: "Sauces" },
-          { id: "bar" as const, ar: "شوكولاتة بار", en: "Choco Bars" },
-        ].map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => setCategory(tab.id)}
-            className={`shrink-0 rounded-full px-3.5 sm:px-4 py-1.5 text-xs font-extrabold transition ${
-              category === tab.id
-                ? "bg-[#332300] text-[#FFF6E9]"
-                : "border border-[#EAD8C5] bg-[#FFFBF4] text-[#632713] hover:border-[#632713]"
-            }`}
-          >
-            {isAr ? tab.ar : tab.en}
-          </button>
-        ))}
+      {/* Scrollable Category Filter Pills + Quick Search */}
+      <div className="mt-4 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
+          {[
+            {
+              id: "all" as const,
+              ar: `الكل (${products.length})`,
+              en: `All (${products.length})`,
+            },
+            { id: "classic" as const, ar: "سادة أصلي", en: "Original" },
+            { id: "sauce" as const, ar: "صوصات فاخرة", en: "Sauces" },
+            { id: "bar" as const, ar: "شوكولاتة بار", en: "Choco Bars" },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setCategory(tab.id)}
+              className={`shrink-0 rounded-full px-3.5 sm:px-4 py-1.5 text-xs font-extrabold transition ${
+                category === tab.id
+                  ? "bg-[#332300] text-[#FFF6E9]"
+                  : "border border-[#EAD8C5] bg-[#FFFBF4] text-[#632713] hover:border-[#632713]"
+              }`}
+            >
+              {isAr ? tab.ar : tab.en}
+            </button>
+          ))}
+        </div>
+
+        <div className="relative sm:w-56">
+          <Search className="pointer-events-none absolute top-1/2 start-3 h-3.5 w-3.5 -translate-y-1/2 text-[#C67D3B]" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={isAr ? "ابحث عن نكهة (لوتس، كيندر...)" : "Search flavor (Lotus, Kinder...)"}
+            className="w-full rounded-full border border-[#EAD8C5] bg-[#FFFBF4] py-1.5 ps-8 pe-3 text-xs font-bold text-[#632713] placeholder:text-[#7D5540]/65 focus:border-[#632713] focus:outline-none"
+          />
+        </div>
       </div>
 
       {/* 2 COLUMNS ON MOBILE -> 2 ON TABLET -> 3 ON DESKTOP */}
@@ -217,8 +251,10 @@ export function MenuShowcase() {
           const price =
             activeSize === "small" ? product.smallPrice : product.mediumPrice;
           const added = justAddedId === product.id;
+          const cardHasPhoto = hasRealProductPhoto(product);
           const viewMode = getViewFor(product);
           const isHovered = hoveredCardId === product.id;
+          const isOutOfStock = Boolean(product.isOutOfStock);
 
           return (
             <motion.article
@@ -232,76 +268,94 @@ export function MenuShowcase() {
                 damping: 20,
                 delay: (index % 3) * 0.06,
               }}
-              whileHover={{ y: -5 }}
+              whileHover={isOutOfStock ? undefined : { y: -5 }}
               onMouseEnter={() => setHoveredCardId(product.id)}
               onMouseLeave={() => setHoveredCardId(null)}
               onClick={() => setActiveProduct(product)}
-              className="kixol-card-cv group cursor-pointer flex flex-col overflow-hidden rounded-2xl sm:rounded-3xl border border-[#EAD8C5] bg-[#FFFBF4] shadow-sm transition-shadow duration-300 hover:border-[#C67D3B] hover:shadow-xl hover:shadow-[#632713]/10"
+              className={`kixol-card-cv group cursor-pointer flex flex-col overflow-hidden rounded-2xl sm:rounded-3xl border bg-[#FFFBF4] shadow-sm transition-shadow duration-300 ${
+                isOutOfStock
+                  ? "border-dashed border-[#D9BEA4] opacity-90"
+                  : "border-[#EAD8C5] hover:border-[#C67D3B] hover:shadow-xl hover:shadow-[#632713]/10"
+              }`}
             >
-              {/* Animated Separated Layers Stage OR Cup Photo */}
+              {/* Animated Separated Layers Stage OR Real Uploaded Cup Photo */}
               <div className="relative isolate aspect-square w-full overflow-hidden bg-[#FFF6E9]">
-                <AnimatePresence mode="wait">
-                  {viewMode === "layers" ? (
-                    <motion.div
-                      key="layers"
-                      initial={{ opacity: 0, scale: 0.94 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.94 }}
-                      transition={{ duration: 0.25 }}
-                      className="h-full w-full"
-                    >
-                      <ItemLayersVisual
-                        product={product}
-                        isAr={isAr}
-                        expanded={isHovered}
-                        compact
-                        showLabels={isHovered}
+                <div className={`h-full w-full ${isOutOfStock ? "grayscale-[45%] opacity-75" : ""}`}>
+                  <AnimatePresence mode="wait">
+                    {viewMode === "layers" || !cardHasPhoto ? (
+                      <motion.div
+                        key="layers"
+                        initial={{ opacity: 0, scale: 0.94 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={{ opacity: 0, scale: 0.94 }}
+                        transition={{ duration: 0.25 }}
+                        className="h-full w-full"
+                      >
+                        <ItemLayersVisual
+                          product={product}
+                          isAr={isAr}
+                          expanded={isHovered && !isOutOfStock}
+                          compact
+                          showLabels={isHovered && !isOutOfStock}
+                        />
+                      </motion.div>
+                    ) : (
+                      <motion.img
+                        key="photo"
+                        src={product.image}
+                        alt={isAr ? product.nameAr : product.nameEn}
+                        loading="lazy"
+                        decoding="async"
+                        initial={{ opacity: 0, scale: 1.04 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={{ opacity: 0, scale: 0.96 }}
+                        transition={{ duration: 0.25 }}
+                        className="h-full w-full object-cover"
                       />
-                    </motion.div>
-                  ) : (
-                    <motion.img
-                      key="photo"
-                      src={product.image}
-                      alt={isAr ? product.nameAr : product.nameEn}
-                      loading="lazy"
-                      decoding="async"
-                      initial={{ opacity: 0, scale: 1.04 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.96 }}
-                      transition={{ duration: 0.25 }}
-                      className="h-full w-full object-cover"
-                    />
-                  )}
-                </AnimatePresence>
+                    )}
+                  </AnimatePresence>
+                </div>
+
+                {/* Out of Stock Ribbon Overlay */}
+                {isOutOfStock && (
+                  <div className="pointer-events-none absolute inset-0 z-[55] flex items-center justify-center bg-[#332300]/28 backdrop-blur-[1px]">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-white/40 bg-[#332300]/92 px-3 py-1.5 text-[10px] sm:text-xs font-black tracking-wide text-[#FDD6B7] shadow-lg">
+                      <Ban className="h-3.5 w-3.5 text-amber-300" />
+                      <span>{isAr ? "نفذت الكمية مؤقتاً" : "Out of Stock"}</span>
+                    </span>
+                  </div>
+                )}
 
                 {/* Top Badge */}
-                {product.badgeEn && (
+                {!isOutOfStock && product.badgeEn && (
                   <span className="absolute top-2 start-2 sm:top-3 sm:start-3 z-50 rounded-full bg-[#632713] px-2 py-0.5 sm:px-2.5 sm:py-1 text-[9px] sm:text-[10px] font-black text-[#FFF6E9] shadow-sm">
                     {isAr ? product.badgeAr : product.badgeEn}
                   </span>
                 )}
 
-                {/* Per-Card Toggle: Layers <-> Cup Photo */}
-                <button
-                  type="button"
-                  onClick={(e) => toggleCardView(e, product)}
-                  title={
-                    viewMode === "layers"
-                      ? isAr
-                        ? "عرض صورة العلبة"
-                        : "Show Cup Photo"
-                      : isAr
-                        ? "عرض الطبقات المتحركة"
-                        : "Show Animated Layers"
-                  }
-                  className="absolute top-2 end-2 sm:top-3 sm:end-3 z-50 flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-full border border-[#EAD8C5] bg-[#FFFBF4]/92 text-[#632713] shadow-sm transition hover:bg-[#632713] hover:text-[#FFF6E9]"
-                >
-                  {viewMode === "layers" ? (
-                    <Camera className="h-3.5 w-3.5" />
-                  ) : (
-                    <Layers className="h-3.5 w-3.5" />
-                  )}
-                </button>
+                {/* Per-Card Toggle: ONLY shown once a real static photo is uploaded for this product */}
+                {cardHasPhoto && (
+                  <button
+                    type="button"
+                    onClick={(e) => toggleCardView(e, product)}
+                    title={
+                      viewMode === "layers"
+                        ? isAr
+                          ? "عرض صورة العلبة"
+                          : "Show Cup Photo"
+                        : isAr
+                          ? "عرض الطبقات المتحركة"
+                          : "Show Animated Layers"
+                    }
+                    className="absolute top-2 end-2 sm:top-3 sm:end-3 z-50 flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-full border border-[#EAD8C5] bg-[#FFFBF4]/92 text-[#632713] shadow-sm transition hover:bg-[#632713] hover:text-[#FFF6E9]"
+                  >
+                    {viewMode === "layers" ? (
+                      <Camera className="h-3.5 w-3.5" />
+                    ) : (
+                      <Layers className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                )}
 
                 {/* Price Floating Pill */}
                 <span className="absolute bottom-2 end-2 sm:bottom-3 sm:end-3 z-50 rounded-full bg-[#FFF6E9]/95 px-2 py-0.5 sm:px-3 sm:py-1 text-[11px] sm:text-xs font-black text-[#632713] shadow-sm border border-[#EAD8C5]">
@@ -393,41 +447,50 @@ export function MenuShowcase() {
 
                   {/* Quick Add + Customize Row */}
                   <div className="flex items-center gap-1.5">
-                    <motion.button
-                      type="button"
-                      whileTap={{ scale: 0.94 }}
-                      onClick={(e) => handleQuickAdd(e, product)}
-                      className={`flex flex-1 items-center justify-center gap-1 sm:gap-1.5 rounded-full px-2.5 sm:px-4 py-2 sm:py-2.5 text-[11px] sm:text-sm font-extrabold transition ${
-                        added
-                          ? "bg-emerald-700 text-white"
-                          : "bg-[#632713] text-[#FFF6E9] hover:bg-[#491B0C]"
-                      }`}
-                    >
-                      {added ? (
-                        <>
-                          <Check className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                          <span>{isAr ? "تمت الإضافة" : "Added"}</span>
-                        </>
-                      ) : (
-                        <>
-                          <Plus className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                          <span>{isAr ? "احجز" : "Reserve"}</span>
-                        </>
-                      )}
-                    </motion.button>
-                    <motion.button
-                      type="button"
-                      whileTap={{ scale: 0.92 }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setActiveProduct(product);
-                      }}
-                      aria-label={isAr ? "تخصيص إضافات" : "Customize extras"}
-                      title={isAr ? "تخصيص وإضافات" : "Customize extras"}
-                      className="flex h-8 w-8 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-full border border-[#EAD8C5] bg-white text-[#632713] transition hover:border-[#632713]"
-                    >
-                      <SlidersHorizontal className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                    </motion.button>
+                    {isOutOfStock ? (
+                      <div className="flex flex-1 items-center justify-center gap-1.5 rounded-full border border-dashed border-[#C67D3B]/50 bg-[#FFF6E9] px-3 py-2 sm:py-2.5 text-[11px] sm:text-xs font-extrabold text-[#7D5540]">
+                        <Ban className="h-3.5 w-3.5 text-[#C67D3B]" />
+                        <span>{isAr ? "نفذت الكمية" : "Out of Stock"}</span>
+                      </div>
+                    ) : (
+                      <>
+                        <motion.button
+                          type="button"
+                          whileTap={{ scale: 0.94 }}
+                          onClick={(e) => handleQuickAdd(e, product)}
+                          className={`flex flex-1 items-center justify-center gap-1 sm:gap-1.5 rounded-full px-2.5 sm:px-4 py-2 sm:py-2.5 text-[11px] sm:text-sm font-extrabold transition ${
+                            added
+                              ? "bg-emerald-700 text-white"
+                              : "bg-[#632713] text-[#FFF6E9] hover:bg-[#491B0C]"
+                          }`}
+                        >
+                          {added ? (
+                            <>
+                              <Check className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                              <span>{isAr ? "تمت الإضافة" : "Added"}</span>
+                            </>
+                          ) : (
+                            <>
+                              <Plus className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                              <span>{isAr ? "احجز" : "Reserve"}</span>
+                            </>
+                          )}
+                        </motion.button>
+                        <motion.button
+                          type="button"
+                          whileTap={{ scale: 0.92 }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setActiveProduct(product);
+                          }}
+                          aria-label={isAr ? "تخصيص إضافات" : "Customize extras"}
+                          title={isAr ? "تخصيص وإضافات" : "Customize extras"}
+                          className="flex h-8 w-8 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-full border border-[#EAD8C5] bg-white text-[#632713] transition hover:border-[#632713]"
+                        >
+                          <SlidersHorizontal className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                        </motion.button>
+                      </>
+                    )}
                   </div>
                 </div>
               </div>

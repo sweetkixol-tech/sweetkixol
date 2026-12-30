@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  Ban,
   Camera,
   Check,
   Layers,
@@ -14,7 +15,7 @@ import {
 } from "lucide-react";
 import { useApp } from "./AppProvider";
 import { ItemLayersVisual } from "./ItemLayersVisual";
-import { BRAND, EXTRA_TOPPING_LAYER_MAP } from "@/lib/menu";
+import { BRAND, EXTRA_TOPPING_LAYER_MAP, hasRealProductPhoto } from "@/lib/menu";
 import type { ProductItem, SizeId } from "@/lib/types";
 
 interface ProductQuickSheetProps {
@@ -41,11 +42,15 @@ export function ProductQuickSheet({
   useEffect(() => {
     setSize(initialSize);
     setQuantity(1);
-    setVisualMode(product?.defaultView === "photo" ? "photo" : "layers");
+    const hasPhoto = hasRealProductPhoto(product);
+    setVisualMode(hasPhoto && product?.defaultView === "photo" ? "photo" : "layers");
     setSelectedExtras({});
   }, [product, initialSize]);
 
   if (!product) return null;
+
+  const hasPhoto = hasRealProductPhoto(product);
+  const isOutOfStock = Boolean(product.isOutOfStock);
 
   const basePrice =
     size === "small" ? product.smallPrice : product.mediumPrice;
@@ -86,6 +91,7 @@ export function ProductQuickSheet({
   };
 
   const handleAdd = (openDrawer: boolean) => {
+    if (isOutOfStock) return;
     addToCart(product, size, extrasList, { quantity, openDrawer });
     onClose();
   };
@@ -125,7 +131,7 @@ export function ProductQuickSheet({
           {/* Interactive Animated Exploded Layers Stage / Cup Photo Header */}
           <div className="relative h-72 sm:h-[340px] w-full bg-[#F7E7D4]">
             <AnimatePresence mode="wait">
-              {visualMode === "layers" ? (
+              {visualMode === "layers" || !hasPhoto ? (
                 <motion.div
                   key="sheet-layers"
                   initial={{ opacity: 0 }}
@@ -155,36 +161,48 @@ export function ProductQuickSheet({
               )}
             </AnimatePresence>
 
-            {/* Switcher Pill inside Sheet */}
-            <div className="absolute bottom-3 start-4 z-50 inline-flex rounded-full border border-[#EAD8C5] bg-[#FFFBF4]/95 p-0.5 shadow-sm">
-              <button
-                type="button"
-                onClick={() => setVisualMode("layers")}
-                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-extrabold transition ${
-                  visualMode === "layers"
-                    ? "bg-[#332300] text-[#FDD6B7]"
-                    : "text-[#632713]"
-                }`}
-              >
-                <Layers className="h-3 w-3" />
-                <span>{isAr ? "الطبقات المتحركة" : "Exploded Layers"}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setVisualMode("photo")}
-                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-extrabold transition ${
-                  visualMode === "photo"
-                    ? "bg-[#332300] text-[#FDD6B7]"
-                    : "text-[#632713]"
-                }`}
-              >
-                <Camera className="h-3 w-3" />
-                <span>{isAr ? "صورة العلبة" : "Cup Photo"}</span>
-              </button>
-            </div>
+            {/* Switcher Pill inside Sheet — ONLY shown when a real static photo has been uploaded */}
+            {hasPhoto && (
+              <div className="absolute bottom-3 start-4 z-50 inline-flex rounded-full border border-[#EAD8C5] bg-[#FFFBF4]/95 p-0.5 shadow-sm">
+                <button
+                  type="button"
+                  onClick={() => setVisualMode("layers")}
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-extrabold transition ${
+                    visualMode === "layers"
+                      ? "bg-[#332300] text-[#FDD6B7]"
+                      : "text-[#632713]"
+                  }`}
+                >
+                  <Layers className="h-3 w-3" />
+                  <span>{isAr ? "الطبقات المتحركة" : "Exploded Layers"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVisualMode("photo")}
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-extrabold transition ${
+                    visualMode === "photo"
+                      ? "bg-[#332300] text-[#FDD6B7]"
+                      : "text-[#632713]"
+                  }`}
+                >
+                  <Camera className="h-3 w-3" />
+                  <span>{isAr ? "صورة العلبة" : "Cup Photo"}</span>
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="p-5 space-y-5">
+            {isOutOfStock && (
+              <div className="flex items-center gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-extrabold text-amber-950">
+                <Ban className="h-4 w-4 shrink-0 text-amber-700" />
+                <span>
+                  {isAr
+                    ? "هذا الصنف نفذت كميته مؤقتاً — سيعود قريباً في فرع مجاز مول!"
+                    : "This flavor is temporarily out of stock — back soon at Majaz Mall!"}
+                </span>
+              </div>
+            )}
             {/* Title & Description */}
             <div>
               <p className="text-xs font-extrabold text-[#C67D3B]">
@@ -266,16 +284,20 @@ export function ProductQuickSheet({
               <div className="grid grid-cols-2 gap-2">
                 {quickExtras.map((extra) => {
                   const active = Boolean(selectedExtras[extra.id]);
+                  const extraOut = Boolean(extra.isOutOfStock);
                   return (
                     <motion.button
                       key={extra.id}
                       type="button"
-                      whileTap={{ scale: 0.95 }}
-                      onClick={() => toggleExtra(extra.id)}
+                      disabled={extraOut || isOutOfStock}
+                      whileTap={extraOut || isOutOfStock ? undefined : { scale: 0.95 }}
+                      onClick={() => !extraOut && toggleExtra(extra.id)}
                       className={`flex items-center justify-between gap-1.5 rounded-xl border px-3 py-2.5 text-start text-xs font-bold transition ${
-                        active
-                          ? "border-[#632713] bg-[#FDD6B7]/55 text-[#632713] shadow-xs"
-                          : "border-[#EAD8C5] bg-white text-[#632713]"
+                        extraOut
+                          ? "border-dashed border-[#D9BEA4] bg-[#FFF6E9]/60 text-[#7D5540]/60 cursor-not-allowed"
+                          : active
+                            ? "border-[#632713] bg-[#FDD6B7]/55 text-[#632713] shadow-xs"
+                            : "border-[#EAD8C5] bg-white text-[#632713]"
                       }`}
                     >
                       <span className="line-clamp-1">
@@ -284,7 +306,11 @@ export function ProductQuickSheet({
                           : extra.nameEn.replace("Extra ", "")}
                       </span>
                       <span className="shrink-0 flex items-center gap-1 font-black text-[#C67D3B]">
-                        {active ? (
+                        {extraOut ? (
+                          <span className="text-[10px] text-[#7D5540]">
+                            {isAr ? "نفذ" : "Out"}
+                          </span>
+                        ) : active ? (
                           <Check className="h-3.5 w-3.5 text-[#632713]" />
                         ) : (
                           `+${extra.price}`
@@ -310,41 +336,52 @@ export function ProductQuickSheet({
 
         {/* Sticky Bottom CTA */}
         <div className="border-t border-[#EAD8C5] bg-[#FFFBF4] px-5 py-3.5">
-          <div className="flex items-center gap-3">
-            <div className="inline-flex h-12 items-center gap-2.5 rounded-full border border-[#EAD8C5] bg-white px-3">
-              <button
-                type="button"
-                onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                className="p-1 text-[#632713]"
-              >
-                <Minus className="h-4 w-4" />
-              </button>
-              <span className="min-w-5 text-center text-sm font-black text-[#632713]">
-                {quantity}
-              </span>
-              <button
-                type="button"
-                onClick={() => setQuantity((q) => Math.min(15, q + 1))}
-                className="p-1 text-[#632713]"
-              >
-                <Plus className="h-4 w-4" />
-              </button>
-            </div>
-
-            <motion.button
+          {isOutOfStock ? (
+            <button
               type="button"
-              whileTap={{ scale: 0.96 }}
-              onClick={() => handleAdd(false)}
-              className="flex h-12 flex-1 items-center justify-center gap-2 rounded-full bg-[#632713] px-4 text-sm font-black text-[#FFF6E9] shadow-md transition hover:bg-[#491B0C]"
+              disabled
+              className="flex h-12 w-full items-center justify-center gap-2 rounded-full border border-dashed border-[#C67D3B]/60 bg-[#FFF6E9] px-4 text-sm font-black text-[#7D5540] cursor-not-allowed"
             >
-              <ShoppingBag className="h-4 w-4" />
-              <span>
-                {isAr
-                  ? `أضف للحجز • ${lineTotal} ${BRAND.currencyAr}`
-                  : `Add to Order • ${lineTotal} ${BRAND.currency}`}
-              </span>
-            </motion.button>
-          </div>
+              <Ban className="h-4 w-4 text-[#C67D3B]" />
+              <span>{isAr ? "نفذت الكمية مؤقتاً" : "Currently Out of Stock"}</span>
+            </button>
+          ) : (
+            <div className="flex items-center gap-3">
+              <div className="inline-flex h-12 items-center gap-2.5 rounded-full border border-[#EAD8C5] bg-white px-3">
+                <button
+                  type="button"
+                  onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                  className="p-1 text-[#632713]"
+                >
+                  <Minus className="h-4 w-4" />
+                </button>
+                <span className="min-w-5 text-center text-sm font-black text-[#632713]">
+                  {quantity}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setQuantity((q) => Math.min(15, q + 1))}
+                  className="p-1 text-[#632713]"
+                >
+                  <Plus className="h-4 w-4" />
+                </button>
+              </div>
+
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.96 }}
+                onClick={() => handleAdd(false)}
+                className="flex h-12 flex-1 items-center justify-center gap-2 rounded-full bg-[#632713] px-4 text-sm font-black text-[#FFF6E9] shadow-md transition hover:bg-[#491B0C]"
+              >
+                <ShoppingBag className="h-4 w-4" />
+                <span>
+                  {isAr
+                    ? `أضف للحجز • ${lineTotal} ${BRAND.currencyAr}`
+                    : `Add to Order • ${lineTotal} ${BRAND.currency}`}
+                </span>
+              </motion.button>
+            </div>
+          )}
         </div>
       </motion.div>
     </motion.div>

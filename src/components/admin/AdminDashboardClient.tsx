@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import {
+  Ban,
   Cake,
   Check,
   ClipboardList,
@@ -15,6 +16,7 @@ import {
   Gift,
   Image as ImageIcon,
   KeyRound,
+  Layers,
   Loader2,
   Lock,
   LogOut,
@@ -39,7 +41,7 @@ import { useApp } from "@/components/AppProvider";
 import { QrCameraScanner } from "@/components/QrCameraScanner";
 import { AdminProductModal } from "./AdminProductModal";
 import { AdminWhatsappCenter } from "./AdminWhatsappCenter";
-import { BRAND } from "@/lib/menu";
+import { BRAND, hasRealProductPhoto } from "@/lib/menu";
 import { formatEgyptianDate } from "@/lib/dates";
 import type {
   AdminAuditLog,
@@ -126,6 +128,13 @@ export function AdminDashboardClient({
     Record<string, number>
   >({});
   const [savedExtraId, setSavedExtraId] = useState<string | null>(null);
+  const [productSearch, setProductSearch] = useState("");
+  const [productStockFilter, setProductStockFilter] = useState<
+    "all" | "in_stock" | "out_of_stock" | "hidden"
+  >("all");
+  const [assignedPhotoFeedback, setAssignedPhotoFeedback] = useState<
+    string | null
+  >(null);
 
   // Add Extra Form
   const [newExtra, setNewExtra] = useState({
@@ -471,6 +480,66 @@ export function AdminDashboardClient({
       setProducts((prev) =>
         prev.map((p) => (p.id === product.id ? updated : p))
       );
+      await refreshCatalog();
+    }
+  };
+
+  const handleToggleProductOutOfStock = async (product: ProductItem) => {
+    const nextOutOfStock = !Boolean(product.isOutOfStock);
+    const res = await fetch(
+      `/api/admin/products/${encodeURIComponent(product.id)}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isOutOfStock: nextOutOfStock }),
+      }
+    );
+    if (res.ok) {
+      const { product: updated } = await res.json();
+      setProducts((prev) =>
+        prev.map((p) => (p.id === product.id ? updated : p))
+      );
+      await refreshCatalog();
+    }
+  };
+
+  const handleToggleExtraOutOfStock = async (extra: ExtraAddon) => {
+    const nextOutOfStock = !Boolean(extra.isOutOfStock);
+    const res = await fetch(
+      `/api/admin/extras/${encodeURIComponent(extra.id)}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isOutOfStock: nextOutOfStock }),
+      }
+    );
+    if (res.ok) {
+      const { extra: updated } = await res.json();
+      setExtras((prev) => prev.map((e) => (e.id === extra.id ? updated : e)));
+      await refreshCatalog();
+    }
+  };
+
+  const handleAssignPhotoToProduct = async (
+    photoUrl: string,
+    productId: string
+  ) => {
+    if (!productId) return;
+    const res = await fetch(
+      `/api/admin/products/${encodeURIComponent(productId)}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ image: photoUrl, defaultView: "photo" }),
+      }
+    );
+    if (res.ok) {
+      const { product: updated } = await res.json();
+      setProducts((prev) =>
+        prev.map((p) => (p.id === productId ? updated : p))
+      );
+      setAssignedPhotoFeedback(photoUrl);
+      setTimeout(() => setAssignedPhotoFeedback(null), 2200);
       await refreshCatalog();
     }
   };
@@ -964,6 +1033,23 @@ export function AdminDashboardClient({
       r.status !== "cancelled"
   ).length;
 
+  const outOfStockCount = products.filter((p) => Boolean(p.isOutOfStock)).length;
+
+  const filteredProducts = products.filter((p) => {
+    if (productStockFilter === "in_stock" && (p.isOutOfStock || p.isActive === false))
+      return false;
+    if (productStockFilter === "out_of_stock" && !p.isOutOfStock) return false;
+    if (productStockFilter === "hidden" && p.isActive !== false) return false;
+    const q = productSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      p.nameAr.toLowerCase().includes(q) ||
+      p.nameEn.toLowerCase().includes(q) ||
+      p.toppingAr.toLowerCase().includes(q) ||
+      p.toppingEn.toLowerCase().includes(q)
+    );
+  });
+
   return (
     <div className="mx-auto max-w-6xl px-3 py-6 sm:px-6 sm:py-8 space-y-6">
       {/* Top Admin Header */}
@@ -1019,52 +1105,170 @@ export function AdminDashboardClient({
         </div>
       </div>
 
-      {/* KPI Strip */}
+      {/* 1-Tap Owner Quick Actions Strip (Fast Mobile & Kiosk Operations) */}
+      <div className="no-print grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+        <button
+          type="button"
+          onClick={() => setTab("scanner")}
+          className="flex items-center gap-2.5 rounded-2xl border border-[#632713]/20 bg-[#632713] px-3.5 py-3 text-start text-[#FFF6E9] shadow-sm transition hover:bg-[#491B0C]"
+        >
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#FDD6B7] text-[#332300]">
+            <ScanLine className="h-4 w-4" />
+          </span>
+          <div className="min-w-0">
+            <p className="truncate text-xs font-black">
+              {isAr ? "مسح بار كود عميل" : "Scan Customer QR"}
+            </p>
+            <p className="truncate text-[10px] text-[#FDD6B7]">
+              {isAr ? "تسجيل شراء +1 ختم" : "Log purchase stamp"}
+            </p>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setTab("products");
+            setEditingProduct(null);
+            setModalInitialImage(undefined);
+            setModalOpen(true);
+          }}
+          className="flex items-center gap-2.5 rounded-2xl border border-[#EAD8C5] bg-[#FFFBF4] px-3.5 py-3 text-start text-[#632713] transition hover:border-[#632713]"
+        >
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#FDD6B7]/70 text-[#632713]">
+            <Plus className="h-4 w-4" />
+          </span>
+          <div className="min-w-0">
+            <p className="truncate text-xs font-black">
+              {isAr ? "إضافة صنف جديد" : "Add New Flavor"}
+            </p>
+            <p className="truncate text-[10px] text-[#7D5540]">
+              {isAr ? "تعديل الأسعار والمخزون" : "Manage menu & stock"}
+            </p>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setTab("photos")}
+          className="flex items-center gap-2.5 rounded-2xl border border-[#EAD8C5] bg-[#FFFBF4] px-3.5 py-3 text-start text-[#632713] transition hover:border-[#632713]"
+        >
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#FFF6E9] border border-[#EAD8C5] text-[#C67D3B]">
+            <Upload className="h-4 w-4" />
+          </span>
+          <div className="min-w-0">
+            <p className="truncate text-xs font-black">
+              {isAr ? "رفع صور حقيقية" : "Upload Real Photos"}
+            </p>
+            <p className="truncate text-[10px] text-[#7D5540]">
+              {isAr
+                ? `${staticProductPhotos.length} صورة مرفوعة`
+                : `${staticProductPhotos.length} photos uploaded`}
+            </p>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setTab("whatsapp")}
+          className="flex items-center gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50 px-3.5 py-3 text-start text-emerald-950 transition hover:border-emerald-400"
+        >
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#25D366] text-white">
+            <MessageCircle className="h-4 w-4" />
+          </span>
+          <div className="min-w-0">
+            <p className="truncate text-xs font-black">
+              {isAr ? "عروض واتساب وأعياد الميلاد" : "WhatsApp Offers"}
+            </p>
+            <p className="truncate text-[10px] text-emerald-800">
+              {birthdaysToday.length > 0
+                ? isAr
+                  ? `🎂 ${birthdaysToday.length} عيد ميلاد اليوم!`
+                  : `🎂 ${birthdaysToday.length} birthday today!`
+                : isAr
+                  ? `${customers.length} عميل جاهز`
+                  : `${customers.length} clients ready`}
+            </p>
+          </div>
+        </button>
+      </div>
+
+      {/* KPI Strip (Clickable shortcuts) */}
       <div className="no-print grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <div className="rounded-2xl border border-[#EAD8C5] bg-[#FFFBF4] p-4">
+        <button
+          type="button"
+          onClick={() => {
+            setTab("products");
+            setProductStockFilter("all");
+          }}
+          className="rounded-2xl border border-[#EAD8C5] bg-[#FFFBF4] p-4 text-start hover:border-[#632713] transition"
+        >
           <p className="text-[11px] font-bold text-[#7D5540]">
-            {isAr ? "المنتجات النشطة" : "Active Products"}
+            {isAr ? "المتوفر بالمنيو" : "In Stock"}
           </p>
-          <p className="mt-1 text-2xl font-black text-[#632713]">
-            {products.filter((p) => p.isActive !== false).length}
+          <p className="mt-1 text-2xl font-black text-emerald-700">
+            {products.filter((p) => p.isActive !== false && !p.isOutOfStock).length}
             <span className="text-xs font-bold text-[#7D5540]">
               {" "}
               / {products.length}
             </span>
           </p>
-        </div>
-        <div className="rounded-2xl border border-[#EAD8C5] bg-[#FFFBF4] p-4">
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setTab("products");
+            setProductStockFilter("out_of_stock");
+          }}
+          className={`rounded-2xl border p-4 text-start transition ${
+            outOfStockCount > 0
+              ? "border-amber-300 bg-amber-50 hover:border-amber-500"
+              : "border-[#EAD8C5] bg-[#FFFBF4] hover:border-[#632713]"
+          }`}
+        >
           <p className="text-[11px] font-bold text-[#7D5540]">
-            {isAr ? "صور ثابتة محلية" : "Static Photos"}
+            {isAr ? "نفذت الكمية" : "Out of Stock"}
           </p>
-          <p className="mt-1 text-2xl font-black text-[#C67D3B]">
-            {staticProductPhotos.length}
+          <p className="mt-1 text-2xl font-black text-amber-800">
+            {outOfStockCount}
           </p>
-        </div>
-        <div className="rounded-2xl border border-[#EAD8C5] bg-[#FFFBF4] p-4">
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab("scanner")}
+          className="rounded-2xl border border-[#EAD8C5] bg-[#FFFBF4] p-4 text-start hover:border-[#632713] transition"
+        >
           <p className="text-[11px] font-bold text-[#7D5540]">
             {isAr ? "أعضاء بار كود الولاء" : "QR Members"}
           </p>
           <p className="mt-1 text-2xl font-black text-[#632713]">
             {stats.totalCustomers}
           </p>
-        </div>
-        <div className="rounded-2xl border border-[#EAD8C5] bg-[#FFFBF4] p-4">
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab("whatsapp")}
+          className="rounded-2xl border border-[#EAD8C5] bg-[#FFFBF4] p-4 text-start hover:border-[#632713] transition"
+        >
           <p className="text-[11px] font-bold text-[#7D5540]">
             {isAr ? "أعياد ميلاد اليوم (50%)" : "Birthdays (50%)"}
           </p>
           <p className="mt-1 text-2xl font-black text-[#C67D3B]">
             {stats.birthdaysTodayCount}
           </p>
-        </div>
-        <div className="col-span-2 lg:col-span-1 rounded-2xl border border-[#EAD8C5] bg-[#FFFBF4] p-4">
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab("reservations")}
+          className="col-span-2 lg:col-span-1 rounded-2xl border border-[#EAD8C5] bg-[#FFFBF4] p-4 text-start hover:border-[#632713] transition"
+        >
           <p className="text-[11px] font-bold text-[#7D5540]">
             {isAr ? "طلبات سايز العيلة" : "Family Orders"}
           </p>
           <p className="mt-1 text-2xl font-black text-emerald-700">
             {pendingFamilyCount}
           </p>
-        </div>
+        </button>
       </div>
 
       {/* Navigation Tabs */}
@@ -1158,186 +1362,292 @@ export function AdminDashboardClient({
             </button>
           </div>
 
-          {/* Products List with Inline Price Editing */}
-          <div className="space-y-3">
-            {products.map((product) => {
-              const draft = priceDrafts[product.id] ?? {
-                smallPrice: product.smallPrice,
-                mediumPrice: product.mediumPrice,
-                toppingPrice: product.toppingPrice,
-              };
-              const dirty =
-                draft.smallPrice !== product.smallPrice ||
-                draft.mediumPrice !== product.mediumPrice ||
-                draft.toppingPrice !== product.toppingPrice;
-              const isHidden = product.isActive === false;
-
-              return (
-                <div
-                  key={product.id}
-                  className={`flex flex-col gap-4 rounded-3xl border p-4 sm:flex-row sm:items-center sm:justify-between transition ${
-                    isHidden
-                      ? "border-dashed border-[#D9BEA4] bg-[#FFFBF4]/60 opacity-75"
-                      : "border-[#EAD8C5] bg-[#FFFBF4]"
+          {/* Search & Stock Filter Bar */}
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  { id: "all", ar: `الكل (${products.length})`, en: `All (${products.length})` },
+                  {
+                    id: "in_stock",
+                    ar: `متوفر (${products.filter((p) => !p.isOutOfStock && p.isActive !== false).length})`,
+                    en: `In Stock (${products.filter((p) => !p.isOutOfStock && p.isActive !== false).length})`,
+                  },
+                  {
+                    id: "out_of_stock",
+                    ar: `نفذت الكمية (${outOfStockCount})`,
+                    en: `Out of Stock (${outOfStockCount})`,
+                  },
+                  {
+                    id: "hidden",
+                    ar: `مخفي (${products.filter((p) => p.isActive === false).length})`,
+                    en: `Hidden (${products.filter((p) => p.isActive === false).length})`,
+                  },
+                ] as const
+              ).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setProductStockFilter(f.id)}
+                  className={`rounded-full px-3 py-1.5 text-[11px] font-extrabold transition ${
+                    productStockFilter === f.id
+                      ? "bg-[#332300] text-[#FDD6B7]"
+                      : "border border-[#EAD8C5] bg-[#FFFBF4] text-[#632713] hover:border-[#632713]"
                   }`}
                 >
-                  {/* Thumbnail & Meta */}
-                  <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                    <img
-                      src={product.image}
-                      alt={product.nameEn}
-                      className="h-16 w-16 shrink-0 rounded-2xl border border-[#EAD8C5] object-cover bg-[#FFF6E9]"
-                    />
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="rounded-full bg-[#FDD6B7]/70 px-2 py-0.5 text-[10px] font-black text-[#632713]">
-                          {product.category}
-                        </span>
-                        {isHidden && (
-                          <span className="rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-black text-red-700">
-                            {isAr ? "مخفي" : "Hidden"}
+                  {isAr ? f.ar : f.en}
+                </button>
+              ))}
+            </div>
+            <div className="relative sm:w-60">
+              <Search className="pointer-events-none absolute top-1/2 start-3 h-3.5 w-3.5 -translate-y-1/2 text-[#C67D3B]" />
+              <input
+                type="text"
+                value={productSearch}
+                onChange={(e) => setProductSearch(e.target.value)}
+                placeholder={isAr ? "بحث في المنتجات..." : "Filter products..."}
+                className="w-full rounded-full border border-[#EAD8C5] bg-white py-1.5 ps-8 pe-3 text-xs font-bold text-[#632713]"
+              />
+            </div>
+          </div>
+
+          {/* Products List with 1-Tap Stock Control & Inline Price Editing */}
+          <div className="space-y-3">
+            {filteredProducts.length === 0 ? (
+              <div className="rounded-3xl border border-dashed border-[#D9BEA4] bg-[#FFFBF4] p-8 text-center text-xs font-bold text-[#7D5540]">
+                {isAr ? "لا توجد منتجات مطابقة لهذا الفلتر." : "No products match this filter."}
+              </div>
+            ) : (
+              filteredProducts.map((product) => {
+                const draft = priceDrafts[product.id] ?? {
+                  smallPrice: product.smallPrice,
+                  mediumPrice: product.mediumPrice,
+                  toppingPrice: product.toppingPrice,
+                };
+                const dirty =
+                  draft.smallPrice !== product.smallPrice ||
+                  draft.mediumPrice !== product.mediumPrice ||
+                  draft.toppingPrice !== product.toppingPrice;
+                const isHidden = product.isActive === false;
+                const isOutOfStock = Boolean(product.isOutOfStock);
+                const hasRealPhoto = hasRealProductPhoto(product);
+
+                return (
+                  <div
+                    key={product.id}
+                    className={`flex flex-col gap-4 rounded-3xl border p-4 lg:flex-row lg:items-center lg:justify-between transition ${
+                      isHidden
+                        ? "border-dashed border-[#D9BEA4] bg-[#FFFBF4]/60 opacity-75"
+                        : isOutOfStock
+                          ? "border-amber-300 bg-amber-50/50"
+                          : "border-[#EAD8C5] bg-[#FFFBF4]"
+                    }`}
+                  >
+                    {/* Thumbnail & Meta */}
+                    <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                      {hasRealPhoto ? (
+                        <img
+                          src={product.image}
+                          alt={product.nameEn}
+                          className="h-16 w-16 shrink-0 rounded-2xl border border-[#EAD8C5] object-cover bg-[#FFF6E9]"
+                        />
+                      ) : (
+                        <div className="flex h-16 w-16 shrink-0 flex-col items-center justify-center rounded-2xl border border-[#EAD8C5] bg-gradient-to-b from-[#FFF9F0] to-[#EED5BA] p-1.5 text-center">
+                          <img
+                            src={
+                              product.toppingLayerImage ||
+                              "/images/layers/layer-coffee-joy-cracked.png"
+                            }
+                            alt={product.nameEn}
+                            className="h-9 w-full object-contain"
+                          />
+                          <span className="mt-0.5 text-[8px] font-black text-[#632713]">
+                            {isAr ? "طبقات" : "Layers"}
                           </span>
-                        )}
-                        <span className="truncate text-[11px] font-bold text-[#C67D3B]">
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="rounded-full bg-[#FDD6B7]/70 px-2 py-0.5 text-[10px] font-black text-[#632713]">
+                            {product.category}
+                          </span>
+                          {!hasRealPhoto && (
+                            <span className="inline-flex items-center gap-0.5 rounded-full bg-[#FFF6E9] border border-[#EAD8C5] px-2 py-0.5 text-[10px] font-extrabold text-[#7D5540]">
+                              <Layers className="h-2.5 w-2.5" />
+                              {isAr ? "طبقات فقط" : "Layers Only"}
+                            </span>
+                          )}
+                          {isOutOfStock && (
+                            <span className="rounded-full bg-amber-200 px-2 py-0.5 text-[10px] font-black text-amber-950">
+                              {isAr ? "نفذت الكمية" : "Out of Stock"}
+                            </span>
+                          )}
+                          {isHidden && (
+                            <span className="rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-black text-red-700">
+                              {isAr ? "مخفي" : "Hidden"}
+                            </span>
+                          )}
+                        </div>
+                        <h3 className="mt-0.5 truncate text-sm sm:text-base font-black text-[#632713]">
+                          {isAr ? product.nameAr : product.nameEn}
+                        </h3>
+                        <p className="truncate text-[11px] text-[#7D5540]">
                           {isAr ? product.toppingAr : product.toppingEn}
-                        </span>
+                        </p>
                       </div>
-                      <h3 className="mt-0.5 truncate text-sm sm:text-base font-black text-[#632713]">
-                        {isAr ? product.nameAr : product.nameEn}
-                      </h3>
-                      <p className="truncate text-[11px] text-[#7D5540]">
-                        {isAr ? product.nameEn : product.nameAr}
-                      </p>
+                    </div>
+
+                    {/* Quick 1-Tap Stock + Inline Price Controls */}
+                    <div className="flex flex-wrap items-end gap-2">
+                      {/* 1-Tap Out of Stock / In Stock Toggle */}
+                      <button
+                        type="button"
+                        onClick={() => handleToggleProductOutOfStock(product)}
+                        className={`inline-flex h-8 items-center gap-1.5 rounded-xl px-3 text-xs font-black transition ${
+                          isOutOfStock
+                            ? "border border-amber-400 bg-amber-100 text-amber-950 hover:bg-emerald-50 hover:border-emerald-400 hover:text-emerald-800"
+                            : "border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-amber-50 hover:border-amber-400 hover:text-amber-900"
+                        }`}
+                      >
+                        {isOutOfStock ? (
+                          <>
+                            <Ban className="h-3.5 w-3.5" />
+                            <span>{isAr ? "نفذت الكمية" : "Out of Stock"}</span>
+                          </>
+                        ) : (
+                          <>
+                            <Check className="h-3.5 w-3.5" />
+                            <span>{isAr ? "متوفر" : "In Stock"}</span>
+                          </>
+                        )}
+                      </button>
+
+                      <div className="w-[72px]">
+                        <label className="block text-[10px] font-extrabold text-[#7D5540]">
+                          {isAr ? "صغير S" : "Small"}
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={draft.smallPrice}
+                          onChange={(e) =>
+                            setPriceDrafts((prev) => ({
+                              ...prev,
+                              [product.id]: {
+                                ...draft,
+                                smallPrice: Number(e.target.value),
+                              },
+                            }))
+                          }
+                          className="mt-0.5 w-full rounded-xl border border-[#EAD8C5] bg-white px-2.5 py-1.5 text-xs font-black text-[#632713]"
+                        />
+                      </div>
+                      <div className="w-[72px]">
+                        <label className="block text-[10px] font-extrabold text-[#7D5540]">
+                          {isAr ? "وسط M" : "Medium"}
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={draft.mediumPrice}
+                          onChange={(e) =>
+                            setPriceDrafts((prev) => ({
+                              ...prev,
+                              [product.id]: {
+                                ...draft,
+                                mediumPrice: Number(e.target.value),
+                              },
+                            }))
+                          }
+                          className="mt-0.5 w-full rounded-xl border border-[#EAD8C5] bg-white px-2.5 py-1.5 text-xs font-black text-[#632713]"
+                        />
+                      </div>
+                      <div className="w-[68px]">
+                        <label className="block text-[10px] font-extrabold text-[#7D5540]">
+                          {isAr ? "توبينج +" : "Top +"}
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={draft.toppingPrice}
+                          onChange={(e) =>
+                            setPriceDrafts((prev) => ({
+                              ...prev,
+                              [product.id]: {
+                                ...draft,
+                                toppingPrice: Number(e.target.value),
+                              },
+                            }))
+                          }
+                          className="mt-0.5 w-full rounded-xl border border-[#EAD8C5] bg-white px-2.5 py-1.5 text-xs font-black text-[#632713]"
+                        />
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleSaveInlinePrice(product.id)}
+                        className={`inline-flex h-8 items-center gap-1 rounded-xl px-3 text-xs font-black transition ${
+                          savedProductId === product.id
+                            ? "bg-emerald-700 text-white"
+                            : dirty
+                              ? "bg-[#632713] text-[#FFF6E9] shadow-sm"
+                              : "border border-[#EAD8C5] bg-white text-[#632713] hover:border-[#632713]"
+                        }`}
+                      >
+                        {savedProductId === product.id ? (
+                          <Check className="h-3.5 w-3.5" />
+                        ) : (
+                          <Save className="h-3.5 w-3.5" />
+                        )}
+                        <span>
+                          {savedProductId === product.id
+                            ? isAr
+                              ? "تم"
+                              : "Saved"
+                            : isAr
+                              ? "حفظ"
+                              : "Save"}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingProduct(product);
+                          setModalOpen(true);
+                        }}
+                        title={isAr ? "تعديل كامل / إضافة صورة" : "Full Edit / Add Photo"}
+                        className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#EAD8C5] bg-white text-[#632713] hover:border-[#632713]"
+                      >
+                        <Edit3 className="h-3.5 w-3.5" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleToggleProductActive(product)}
+                        title={isHidden ? "Show in menu" : "Hide from menu"}
+                        className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#EAD8C5] bg-white text-[#632713] hover:border-[#632713]"
+                      >
+                        {isHidden ? (
+                          <EyeOff className="h-3.5 w-3.5 text-red-600" />
+                        ) : (
+                          <Eye className="h-3.5 w-3.5 text-emerald-700" />
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteProduct(product)}
+                        title={isAr ? "حذف" : "Delete"}
+                        className="flex h-8 w-8 items-center justify-center rounded-xl border border-red-200 bg-red-50 text-red-700 hover:bg-red-100"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
                     </div>
                   </div>
-
-                  {/* Quick Inline Price Controls */}
-                  <div className="flex flex-wrap items-end gap-2">
-                    <div className="w-20">
-                      <label className="block text-[10px] font-extrabold text-[#7D5540]">
-                        {isAr ? "صغير S" : "Small"}
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        value={draft.smallPrice}
-                        onChange={(e) =>
-                          setPriceDrafts((prev) => ({
-                            ...prev,
-                            [product.id]: {
-                              ...draft,
-                              smallPrice: Number(e.target.value),
-                            },
-                          }))
-                        }
-                        className="mt-0.5 w-full rounded-xl border border-[#EAD8C5] bg-white px-2.5 py-1.5 text-xs font-black text-[#632713]"
-                      />
-                    </div>
-                    <div className="w-20">
-                      <label className="block text-[10px] font-extrabold text-[#7D5540]">
-                        {isAr ? "وسط M" : "Medium"}
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        value={draft.mediumPrice}
-                        onChange={(e) =>
-                          setPriceDrafts((prev) => ({
-                            ...prev,
-                            [product.id]: {
-                              ...draft,
-                              mediumPrice: Number(e.target.value),
-                            },
-                          }))
-                        }
-                        className="mt-0.5 w-full rounded-xl border border-[#EAD8C5] bg-white px-2.5 py-1.5 text-xs font-black text-[#632713]"
-                      />
-                    </div>
-                    <div className="w-20">
-                      <label className="block text-[10px] font-extrabold text-[#7D5540]">
-                        {isAr ? "توبينج +" : "Top +"}
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        value={draft.toppingPrice}
-                        onChange={(e) =>
-                          setPriceDrafts((prev) => ({
-                            ...prev,
-                            [product.id]: {
-                              ...draft,
-                              toppingPrice: Number(e.target.value),
-                            },
-                          }))
-                        }
-                        className="mt-0.5 w-full rounded-xl border border-[#EAD8C5] bg-white px-2.5 py-1.5 text-xs font-black text-[#632713]"
-                      />
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => handleSaveInlinePrice(product.id)}
-                      className={`inline-flex h-8 items-center gap-1 rounded-xl px-3 text-xs font-black transition ${
-                        savedProductId === product.id
-                          ? "bg-emerald-700 text-white"
-                          : dirty
-                            ? "bg-[#632713] text-[#FFF6E9] shadow-sm"
-                            : "border border-[#EAD8C5] bg-white text-[#632713] hover:border-[#632713]"
-                      }`}
-                    >
-                      {savedProductId === product.id ? (
-                        <Check className="h-3.5 w-3.5" />
-                      ) : (
-                        <Save className="h-3.5 w-3.5" />
-                      )}
-                      <span>
-                        {savedProductId === product.id
-                          ? isAr
-                            ? "تم"
-                            : "Saved"
-                          : isAr
-                            ? "حفظ"
-                            : "Save"}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingProduct(product);
-                        setModalOpen(true);
-                      }}
-                      title={isAr ? "تعديل كامل" : "Full Edit"}
-                      className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#EAD8C5] bg-white text-[#632713] hover:border-[#632713]"
-                    >
-                      <Edit3 className="h-3.5 w-3.5" />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleToggleProductActive(product)}
-                      title={isHidden ? "Show in menu" : "Hide from menu"}
-                      className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#EAD8C5] bg-white text-[#632713] hover:border-[#632713]"
-                    >
-                      {isHidden ? (
-                        <EyeOff className="h-3.5 w-3.5 text-red-600" />
-                      ) : (
-                        <Eye className="h-3.5 w-3.5 text-emerald-700" />
-                      )}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteProduct(product)}
-                      title={isAr ? "حذف" : "Delete"}
-                      className="flex h-8 w-8 items-center justify-center rounded-xl border border-red-200 bg-red-50 text-red-700 hover:bg-red-100"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })
+            )}
           </div>
 
           {/* Extra Toppings & Add-ons Section */}
@@ -1349,53 +1659,78 @@ export function AdminDashboardClient({
             </h3>
 
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              {extras.map((ex) => (
-                <div
-                  key={ex.id}
-                  className="flex items-center justify-between gap-2 rounded-2xl border border-[#EAD8C5] bg-white px-3.5 py-2.5"
-                >
-                  <div className="min-w-0">
-                    <p className="truncate text-xs font-black text-[#632713]">
-                      {isAr ? ex.nameAr : ex.nameEn}
-                    </p>
-                    <p className="text-[10px] font-bold text-[#7D5540]">
-                      {ex.category}
-                    </p>
+              {extras.map((ex) => {
+                const exOut = Boolean(ex.isOutOfStock);
+                return (
+                  <div
+                    key={ex.id}
+                    className={`flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 ${
+                      exOut
+                        ? "border-amber-300 bg-amber-50/50"
+                        : "border-[#EAD8C5] bg-white"
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-black text-[#632713]">
+                        {isAr ? ex.nameAr : ex.nameEn}
+                      </p>
+                      <p className="text-[10px] font-bold text-[#7D5540]">
+                        {ex.category}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleExtraOutOfStock(ex)}
+                        title={exOut ? "Mark In Stock" : "Mark Out of Stock"}
+                        className={`rounded-lg px-2 py-1 text-[10px] font-black transition ${
+                          exOut
+                            ? "border border-amber-400 bg-amber-100 text-amber-950"
+                            : "border border-emerald-300 bg-emerald-50 text-emerald-800"
+                        }`}
+                      >
+                        {exOut
+                          ? isAr
+                            ? "نفذ"
+                            : "Out"
+                          : isAr
+                            ? "متوفر"
+                            : "In"}
+                      </button>
+                      <input
+                        type="number"
+                        min={0}
+                        value={extraPriceDrafts[ex.id] ?? ex.price}
+                        onChange={(e) =>
+                          setExtraPriceDrafts((prev) => ({
+                            ...prev,
+                            [ex.id]: Number(e.target.value),
+                          }))
+                        }
+                        className="w-14 rounded-lg border border-[#EAD8C5] px-2 py-1 text-xs font-black text-[#632713]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleSaveExtraPrice(ex.id)}
+                        className={`rounded-lg px-2.5 py-1 text-[11px] font-black ${
+                          savedExtraId === ex.id
+                            ? "bg-emerald-700 text-white"
+                            : "bg-[#632713] text-[#FFF6E9]"
+                        }`}
+                      >
+                        {savedExtraId === ex.id ? "✓" : isAr ? "حفظ" : "Save"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteExtra(ex.id)}
+                        className="rounded-lg bg-red-50 p-1.5 text-red-600 hover:bg-red-100"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      type="number"
-                      min={0}
-                      value={extraPriceDrafts[ex.id] ?? ex.price}
-                      onChange={(e) =>
-                        setExtraPriceDrafts((prev) => ({
-                          ...prev,
-                          [ex.id]: Number(e.target.value),
-                        }))
-                      }
-                      className="w-16 rounded-lg border border-[#EAD8C5] px-2 py-1 text-xs font-black text-[#632713]"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => handleSaveExtraPrice(ex.id)}
-                      className={`rounded-lg px-2.5 py-1 text-[11px] font-black ${
-                        savedExtraId === ex.id
-                          ? "bg-emerald-700 text-white"
-                          : "bg-[#632713] text-[#FFF6E9]"
-                      }`}
-                    >
-                      {savedExtraId === ex.id ? "✓" : isAr ? "حفظ" : "Save"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteExtra(ex.id)}
-                      className="rounded-lg bg-red-50 p-1.5 text-red-600 hover:bg-red-100"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
 
             {/* Quick Add New Extra */}
@@ -1514,69 +1849,124 @@ export function AdminDashboardClient({
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-            {staticProductPhotos.map((asset) => (
-              <div
-                key={asset.filename}
-                className="flex flex-col overflow-hidden rounded-2xl border border-[#EAD8C5] bg-[#FFFBF4] shadow-xs"
+          {staticProductPhotos.length === 0 ? (
+            <div className="rounded-3xl border-2 border-dashed border-[#D9BEA4] bg-[#FFFBF4] px-6 py-12 text-center space-y-3">
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#332300] text-[#FDD6B7]">
+                <Layers className="h-7 w-7" />
+              </div>
+              <h3 className="text-base font-black text-[#632713]">
+                {isAr
+                  ? "لا توجد صور منتجات ثابتة مرفوعة حالياً"
+                  : "No Real Product Photos Uploaded Yet"}
+              </h3>
+              <p className="mx-auto max-w-md text-xs leading-relaxed text-[#7D5540]">
+                {isAr
+                  ? "حالياً يظهر للعملاء عرض الـ ١٤ طبقة المتحركة فقط بشكل نظيف واحترافي. بمجرد رفع صورك الحقيقية هنا وربطها بالمنتجات ستظهر تلقائياً للعملاء!"
+                  : "Customers currently see only the animated 14-layer view cleanly. As soon as you upload your real product photos here and assign them to any flavor, they will appear automatically!"}
+              </p>
+              <button
+                type="button"
+                disabled={galleryUploading}
+                onClick={() => galleryFileRef.current?.click()}
+                className="inline-flex items-center gap-2 rounded-full bg-[#632713] px-5 py-2.5 text-xs font-black text-[#FFF6E9] hover:bg-[#491B0C]"
               >
-                <div className="aspect-square w-full overflow-hidden bg-[#FFF6E9]">
-                  <img
-                    src={asset.url}
-                    alt={asset.filename}
-                    className="h-full w-full object-cover"
-                  />
-                </div>
-                <div className="flex flex-1 flex-col p-3 space-y-2">
-                  <p
-                    dir="ltr"
-                    className="truncate font-mono text-[11px] font-bold text-[#632713]"
-                  >
-                    {asset.filename}
-                  </p>
-                  <p className="text-[10px] text-[#7D5540]">
-                    {Math.round(asset.sizeBytes / 1024)} KB
-                  </p>
-                  <div className="mt-auto flex flex-col gap-1.5 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingProduct(null);
-                        setModalInitialImage(asset.url);
-                        setModalOpen(true);
-                      }}
-                      className="inline-flex w-full items-center justify-center gap-1 rounded-full bg-[#632713] px-3 py-1.5 text-[11px] font-black text-[#FFF6E9] hover:bg-[#491B0C]"
+                <Upload className="h-4 w-4" />
+                <span>{isAr ? "ارفع أول صورة حقيقية الآن" : "Upload First Real Photo"}</span>
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+              {staticProductPhotos.map((asset) => (
+                <div
+                  key={asset.filename}
+                  className="flex flex-col overflow-hidden rounded-2xl border border-[#EAD8C5] bg-[#FFFBF4] shadow-xs"
+                >
+                  <div className="aspect-square w-full overflow-hidden bg-[#FFF6E9]">
+                    <img
+                      src={asset.url}
+                      alt={asset.filename}
+                      className="h-full w-full object-cover"
+                    />
+                  </div>
+                  <div className="flex flex-1 flex-col p-3 space-y-2">
+                    <p
+                      dir="ltr"
+                      className="truncate font-mono text-[11px] font-bold text-[#632713]"
                     >
-                      <Plus className="h-3.5 w-3.5" />
-                      <span>
-                        {isAr ? "إضافة منتج بالصورة دي" : "Add Product with Photo"}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        navigator.clipboard.writeText(asset.url);
-                        setCopiedPath(asset.url);
-                        setTimeout(() => setCopiedPath(null), 1500);
-                      }}
-                      className="inline-flex w-full items-center justify-center gap-1 rounded-full border border-[#EAD8C5] bg-white px-3 py-1 text-[10px] font-bold text-[#632713]"
-                    >
-                      <Copy className="h-3 w-3" />
-                      <span>
-                        {copiedPath === asset.url
-                          ? isAr
-                            ? "تم النسخ"
-                            : "Copied!"
-                          : isAr
-                            ? "نسخ المسار"
-                            : "Copy Path"}
-                      </span>
-                    </button>
+                      {asset.filename}
+                    </p>
+                    <p className="text-[10px] text-[#7D5540]">
+                      {Math.round(asset.sizeBytes / 1024)} KB
+                    </p>
+                    <div className="mt-auto flex flex-col gap-1.5 pt-1">
+                      {/* 1-Click Assign to Existing Product */}
+                      <select
+                        defaultValue=""
+                        onChange={(e) => {
+                          const pid = e.target.value;
+                          if (pid) {
+                            handleAssignPhotoToProduct(asset.url, pid);
+                            e.target.value = "";
+                          }
+                        }}
+                        className="w-full rounded-full border border-[#C67D3B]/60 bg-white px-2.5 py-1.5 text-[10px] font-extrabold text-[#632713]"
+                      >
+                        <option value="">
+                          {assignedPhotoFeedback === asset.url
+                            ? isAr
+                              ? "✓ تم الربط بالمنتج!"
+                              : "✓ Assigned!"
+                            : isAr
+                              ? "ربط بمنتج حالي..."
+                              : "Assign to product..."}
+                        </option>
+                        {products.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {isAr ? p.nameAr : p.nameEn}
+                          </option>
+                        ))}
+                      </select>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingProduct(null);
+                          setModalInitialImage(asset.url);
+                          setModalOpen(true);
+                        }}
+                        className="inline-flex w-full items-center justify-center gap-1 rounded-full bg-[#632713] px-3 py-1.5 text-[11px] font-black text-[#FFF6E9] hover:bg-[#491B0C]"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>
+                          {isAr ? "منتج جديد بالصورة" : "New Product w/ Photo"}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard.writeText(asset.url);
+                          setCopiedPath(asset.url);
+                          setTimeout(() => setCopiedPath(null), 1500);
+                        }}
+                        className="inline-flex w-full items-center justify-center gap-1 rounded-full border border-[#EAD8C5] bg-white px-3 py-1 text-[10px] font-bold text-[#632713]"
+                      >
+                        <Copy className="h-3 w-3" />
+                        <span>
+                          {copiedPath === asset.url
+                            ? isAr
+                              ? "تم النسخ"
+                              : "Copied!"
+                            : isAr
+                              ? "نسخ المسار"
+                              : "Copy Path"}
+                        </span>
+                      </button>
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
