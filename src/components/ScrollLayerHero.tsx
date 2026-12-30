@@ -351,11 +351,11 @@ export function ScrollLayerHero() {
     offset: ["start start", "end end"],
   });
 
-  // Ultra-silky cinema inertia spring (100% GPU — zero React scroll re-renders!)
+  // Snappy cinema spring (100% GPU — zero React scroll re-renders, crisp on mobile swipes!)
   const smooth = useSpring(scrollYProgress, {
-    stiffness: 56,
-    damping: 20,
-    mass: 0.52,
+    stiffness: 155,
+    damping: 26,
+    mass: 0.34,
   });
 
   const layers = useMemo(
@@ -368,29 +368,29 @@ export function ScrollLayerHero() {
   );
 
   // Subtle background brand watermark parallax
-  const watermarkY = useTransform(smooth, [0, 1], [-24, 34]);
-  const watermarkScale = useTransform(smooth, [0, 1], [1, 1.08]);
+  const watermarkY = useTransform(smooth, [0, 1], [-18, 24]);
+  const watermarkScale = useTransform(smooth, [0, 1], [1, 1.06]);
 
-  // Center cake scale & warm halo (slight downward clearance when bar crown sits atop Belgian chocolate)
-  const cakeScale = useTransform(smooth, [0, 0.92], [0.92, 1.04]);
-  const haloScale = useTransform(smooth, [0, 0.92], [0.85, 1.15]);
-  const shadowScale = useTransform(smooth, [0, 0.92], [0.74, 1.06]);
-  const progressScaleX = useTransform(smooth, [0, 0.92], [0.05, 1]);
+  // Center cake scale & warm halo (completes smoothly by 85% scroll so customer sees assembled cake before menu)
+  const cakeScale = useTransform(smooth, [0, 0.85], [0.93, 1.04]);
+  const haloScale = useTransform(smooth, [0, 0.85], [0.88, 1.14]);
+  const shadowScale = useTransform(smooth, [0, 0.85], [0.76, 1.06]);
+  const progressScaleX = useTransform(smooth, [0, 0.85], [0.06, 1]);
 
-  // Editorial Ingredient Chapters (Cross-fade seamlessly on scroll!)
-  // Act 1 (0% -> 46%): Foundation (Loose Biscuit Powder + Whole Biscuit) & Fluffy Cream ×3
-  const act1Opacity = useTransform(smooth, [0, 0.34, 0.48], [1, 1, 0]);
-  const act1Y = useTransform(smooth, [0, 0.48], [0, -24]);
+  // Brisk Editorial Ingredient Chapters (Cross-fade cleanly in 1 short swipe!)
+  // Act 1 (0% -> 40%): Foundation & Fluffy Cream ×3
+  const act1Opacity = useTransform(smooth, [0, 0.28, 0.42], [1, 1, 0]);
+  const act1Y = useTransform(smooth, [0, 0.42], [0, -18]);
 
-  // Act 2 (40% -> 82%): Cracked Coffee Joy & Rectangular Liquid Sauce Pour
-  const act2Opacity = useTransform(smooth, [0.38, 0.52, 0.74, 0.86], [0, 1, 1, 0]);
-  const act2Y = useTransform(smooth, [0.38, 0.52, 0.86], [24, 0, -20]);
+  // Act 2 (34% -> 76%): Cracked Coffee Joy & Rectangular Liquid Sauce Pour
+  const act2Opacity = useTransform(smooth, [0.34, 0.46, 0.66, 0.78], [0, 1, 1, 0]);
+  const act2Y = useTransform(smooth, [0.34, 0.46, 0.78], [18, 0, -16]);
 
-  // Act 3 (76% -> 100%): Assembled Brand Finale ("ONE BITE, BIG SMILE")
-  const act3Opacity = useTransform(smooth, [0.76, 0.9], [0, 1]);
-  const act3Y = useTransform(smooth, [0.76, 0.9], [22, 0]);
+  // Act 3 (70% -> 100%): Assembled Brand Finale ("ONE BITE, BIG SMILE")
+  const act3Opacity = useTransform(smooth, [0.7, 0.84], [0, 1]);
+  const act3Y = useTransform(smooth, [0.7, 0.84], [16, 0]);
 
-  const scrollCueOpacity = useTransform(smooth, [0, 0.14], [1, 0]);
+  const scrollCueOpacity = useTransform(smooth, [0, 0.22], [1, 0]);
 
   const handleQuickOrderHero = () => {
     addToCart(activeFlavor, "small", [], { openDrawer: false });
@@ -401,7 +401,7 @@ export function ScrollLayerHero() {
   return (
     <section
       ref={sectionRef}
-      className="relative h-[255vh] sm:h-[275vh] bg-[#FFF6E9] border-b border-[#EAD8C5]"
+      className="relative h-[148vh] sm:h-[168vh] bg-[#FFF6E9] border-b border-[#EAD8C5]"
     >
       {/* Full-Bleed Sticky Brand Stage (No cramped AI box!) */}
       <div className="sticky top-[57px] flex h-[calc(100vh-57px)] flex-col justify-between overflow-hidden pb-16 lg:pb-4">

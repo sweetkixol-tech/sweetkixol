@@ -49,7 +49,7 @@ export function MobileBottomNav() {
         setPastHero(true);
         return;
       }
-      setPastHero(window.scrollY > window.innerHeight * 1.45);
+      setPastHero(window.scrollY > window.innerHeight * 0.55);
     };
     checkScroll();
     window.addEventListener("scroll", checkScroll, { passive: true });
