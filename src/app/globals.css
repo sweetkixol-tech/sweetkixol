@@ -1,0 +1,136 @@
+@import "tailwindcss";
+
+:root {
+  --kixol-cream: #fff6e9;
+  --kixol-surface: #fffbf4;
+  --kixol-cocoa: #632713;
+  --kixol-cocoa-dark: #491b0c;
+  --kixol-espresso: #332300;
+  --kixol-peach: #fdd6b7;
+  --kixol-caramel: #c67d3b;
+  --kixol-border: #ead8c5;
+  --kixol-muted: #7d5540;
+}
+
+@theme inline {
+  --color-cream: var(--kixol-cream);
+  --color-surface: var(--kixol-surface);
+  --color-cocoa: var(--kixol-cocoa);
+  --color-cocoa-dark: var(--kixol-cocoa-dark);
+  --color-espresso: var(--kixol-espresso);
+  --color-peach: var(--kixol-peach);
+  --color-caramel: var(--kixol-caramel);
+  --color-warm-border: var(--kixol-border);
+  --color-muted: var(--kixol-muted);
+  --font-sans: var(--font-cairo), var(--font-dm-sans), system-ui, sans-serif;
+  --font-display: var(--font-fredoka), var(--font-cairo), system-ui, sans-serif;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: var(--kixol-cream);
+  color: var(--kixol-cocoa);
+  font-family: var(--font-cairo), var(--font-dm-sans), system-ui, sans-serif;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Crisp print stylesheet for Kixol Counter QR Standee */
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+  }
+}
+
+/* Subtle custom scrollbars matching cocoa & cream */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #fff6e9;
+}
+::-webkit-scrollbar-thumb {
+  background: #d8bea6;
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #632713;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@media (max-width: 1023px) {
+  body {
+    padding-bottom: 68px;
+  }
+}
+
+@keyframes kixol-marquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.kixol-marquee {
+  animation: kixol-marquee 26s linear infinite;
+  will-change: transform;
+}
+
+.kixol-marquee:hover {
+  animation-play-state: paused;
+}
+
+/* Lightweight GPU-only floating for product layers (replaces 40+ JS RAF loops) */
+@keyframes kixol-float-soft {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -2px, 0);
+  }
+}
+
+.kixol-float-a {
+  animation: kixol-float-soft 4.6s ease-in-out infinite;
+}
+.kixol-float-b {
+  animation: kixol-float-soft 5.1s ease-in-out 0.4s infinite;
+}
+.kixol-float-c {
+  animation: kixol-float-soft 4.2s ease-in-out 0.7s infinite;
+}
+
+/* Skip painting off-screen menu cards until near viewport */
+.kixol-card-cv {
+  content-visibility: auto;
+  contain-intrinsic-size: 360px 440px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kixol-marquee,
+  .kixol-float-a,
+  .kixol-float-b,
+  .kixol-float-c {
+    animation: none !important;
+  }
+  html {
+    scroll-behavior: auto;
+  }
+}
