@@ -37,7 +37,8 @@ export function MobileBottomNav() {
   const isAr = lang === "ar";
   const isStaff =
     pathname?.startsWith("/staff") || pathname?.startsWith("/admin");
-  const isLoyaltyRoute = pathname === "/join" || pathname === "/card";
+  const isLoyaltyRoute =
+    pathname === "/" || pathname === "/join" || pathname === "/card";
   const [quickQrImg, setQuickQrImg] = useState("");
   const [pastHero, setPastHero] = useState(false);
   const [liveStampToast, setLiveStampToast] = useState("");
@@ -45,7 +46,7 @@ export function MobileBottomNav() {
 
   useEffect(() => {
     const checkScroll = () => {
-      if (pathname !== "/") {
+      if (pathname !== "/menu") {
         setPastHero(true);
         return;
       }
@@ -198,10 +199,42 @@ export function MobileBottomNav() {
       {!isStaff && (
         <nav className="no-print fixed bottom-0 inset-x-0 z-40 border-t border-[#EAD8C5] bg-[#FFFBF4]/96 backdrop-blur-md lg:hidden">
           <div className="mx-auto grid max-w-lg grid-cols-4 px-2 py-1.5">
+            {customer ? (
+              <button
+                type="button"
+                onClick={() => setQuickQrOpen(true)}
+                className={`relative flex flex-col items-center justify-center gap-0.5 rounded-2xl py-1.5 text-[10px] font-extrabold transition ${
+                  isLoyaltyRoute
+                    ? "text-[#632713] bg-[#FDD6B7]/40"
+                    : "text-[#632713]"
+                }`}
+              >
+                <span className="relative">
+                  <QrCode className="h-5 w-5" />
+                  {hasRewardBadge && (
+                    <span className="absolute -top-1 -end-1.5 h-2.5 w-2.5 rounded-full bg-[#C67D3B] ring-2 ring-[#FFFBF4]" />
+                  )}
+                </span>
+                <span>{isAr ? "بار كودي" : "My QR"}</span>
+              </button>
+            ) : (
+              <Link
+                href="/"
+                className={`flex flex-col items-center justify-center gap-0.5 rounded-2xl py-1.5 text-[10px] font-extrabold transition ${
+                  isLoyaltyRoute
+                    ? "text-[#632713] bg-[#FDD6B7]/40"
+                    : "text-[#7D5540]"
+                }`}
+              >
+                <QrCode className="h-5 w-5" />
+                <span>{isAr ? "دخول QR" : "QR Login"}</span>
+              </Link>
+            )}
+
             <Link
-              href="/#menu"
+              href="/menu"
               className={`flex flex-col items-center justify-center gap-0.5 rounded-2xl py-1.5 text-[10px] font-extrabold transition ${
-                pathname === "/"
+                pathname === "/menu"
                   ? "text-[#632713] bg-[#FDD6B7]/40"
                   : "text-[#7D5540]"
               }`}
@@ -221,38 +254,6 @@ export function MobileBottomNav() {
               <Users className="h-5 w-5" />
               <span>{isAr ? "سايز العيلة" : "Family"}</span>
             </Link>
-
-            {customer ? (
-              <button
-                type="button"
-                onClick={() => setQuickQrOpen(true)}
-                className={`relative flex flex-col items-center justify-center gap-0.5 rounded-2xl py-1.5 text-[10px] font-extrabold transition ${
-                  pathname === "/card" || pathname === "/join"
-                    ? "text-[#632713] bg-[#FDD6B7]/40"
-                    : "text-[#632713]"
-                }`}
-              >
-                <span className="relative">
-                  <QrCode className="h-5 w-5" />
-                  {hasRewardBadge && (
-                    <span className="absolute -top-1 -end-1.5 h-2.5 w-2.5 rounded-full bg-[#C67D3B] ring-2 ring-[#FFFBF4]" />
-                  )}
-                </span>
-                <span>{isAr ? "بار كودي" : "My QR"}</span>
-              </button>
-            ) : (
-              <Link
-                href="/join"
-                className={`flex flex-col items-center justify-center gap-0.5 rounded-2xl py-1.5 text-[10px] font-extrabold transition ${
-                  pathname === "/join" || pathname === "/card"
-                    ? "text-[#632713] bg-[#FDD6B7]/40"
-                    : "text-[#7D5540]"
-                }`}
-              >
-                <QrCode className="h-5 w-5" />
-                <span>{isAr ? "بطاقة 9+1" : "Join QR"}</span>
-              </Link>
-            )}
 
             <button
               type="button"

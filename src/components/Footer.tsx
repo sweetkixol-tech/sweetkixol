@@ -117,8 +117,11 @@ export function Footer() {
               </a>
             </div>
             <div className="pt-2 flex flex-wrap gap-4 text-xs text-[#FFF9EF]/70">
-              <Link href="/join" className="hover:text-[#FDD6B7]">
-                {isAr ? "تسجيل الولاء" : "Loyalty Signup"}
+              <Link href="/" className="hover:text-[#FDD6B7]">
+                {isAr ? "دخول / بار كود الولاء" : "QR Loyalty Sign In"}
+              </Link>
+              <Link href="/menu" className="hover:text-[#FDD6B7]">
+                {isAr ? "المنيو والأسعار" : "Menu & Prices"}
               </Link>
               <Link href="/family" className="hover:text-[#FDD6B7]">
                 {isAr ? "حجز سايز العيلة" : "Family Pre-Order"}

@@ -294,13 +294,11 @@ export function AdminDashboardClient({
     setStoreOriginInput(initialOrigin);
   }, []);
 
-  // Re-generate crisp pure-black Store Counter QR whenever store domain changes
+  // Re-generate crisp pure-black Store Counter QR pointing directly to root QR login screen
   useEffect(() => {
     const cleanOrigin = storeOriginInput.trim().replace(/\/+$/, "");
     if (!cleanOrigin) return;
-    const url = cleanOrigin.endsWith("/join")
-      ? cleanOrigin
-      : `${cleanOrigin}/join`;
+    const url = cleanOrigin;
     setStoreJoinUrl(url);
     if (typeof window !== "undefined") {
       try {
@@ -1920,7 +1918,7 @@ export function AdminDashboardClient({
             {/* Printable Counter Standee QR */}
             <div className="lg:col-span-4 rounded-3xl border border-[#EAD8C5] bg-[#FFFBF4] p-5 text-center space-y-3">
               <h3 className="text-sm font-black text-[#632713]">
-                {isAr ? "بار كود الكاشير للعملاء (/join)" : "Store Counter QR (/join)"}
+                {isAr ? "بار كود الكاشير للعملاء (الدخول المباشر)" : "Store Counter QR (Direct Login)"}
               </h3>
 
               {/* Editable Live Domain Input so Owner never prints localhost by mistake */}

@@ -34,10 +34,22 @@ export function Navbar() {
 
   const navLinks = [
     {
-      href: "/#menu",
+      href: "/",
+      label: customer
+        ? isAr
+          ? "بار كود الولاء"
+          : "My QR Card"
+        : isAr
+          ? "دخول / بار كود 9+1"
+          : "QR Sign In",
+      icon: QrCode,
+      active: pathname === "/" || pathname === "/card" || pathname === "/join",
+    },
+    {
+      href: "/menu",
       label: isAr ? "المنيو" : "Menu",
       icon: Cake,
-      active: pathname === "/",
+      active: pathname === "/menu",
     },
     {
       href: "/family",
@@ -45,18 +57,6 @@ export function Navbar() {
       icon: Users,
       active: pathname === "/family",
       highlight: true,
-    },
-    {
-      href: "/card",
-      label: customer
-        ? isAr
-          ? "بار كود الولاء"
-          : "My QR Card"
-        : isAr
-          ? "سجل واحصل على بار كود"
-          : "Join Loyalty",
-      icon: QrCode,
-      active: pathname === "/card" || pathname === "/join",
     },
   ];
 

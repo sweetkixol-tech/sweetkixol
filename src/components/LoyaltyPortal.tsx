@@ -534,11 +534,11 @@ export function LoyaltyPortal({ fromQrScan = false }: LoyaltyPortalProps) {
               {/* Quick action links */}
               <div className="mt-5 flex flex-wrap gap-2.5 border-t border-[#EAD8C5] pt-4">
                 <Link
-                  href="/#menu"
+                  href="/menu"
                   className="inline-flex items-center gap-1.5 rounded-full bg-[#632713] px-4 py-2 text-xs font-extrabold text-[#FFF6E9] hover:bg-[#491B0C]"
                 >
                   <ShoppingBag className="h-3.5 w-3.5" />
-                  <span>{isAr ? "احجز من المنيو" : "Reserve from Menu"}</span>
+                  <span>{isAr ? "تصفح المنيو واحجز" : "Browse Menu & Reserve"}</span>
                 </Link>
                 <Link
                   href="/family"
@@ -968,6 +968,24 @@ export function LoyaltyPortal({ fromQrScan = false }: LoyaltyPortalProps) {
             </button>
           </form>
         )}
+      </div>
+
+      {/* Quick Storefront Shortcuts Below QR Login/Signup */}
+      <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+        <Link
+          href="/menu"
+          className="inline-flex items-center gap-1.5 rounded-full border border-[#EAD8C5] bg-[#FFFBF4] px-4 py-2 text-xs font-extrabold text-[#632713] shadow-xs transition hover:border-[#632713]"
+        >
+          <ShoppingBag className="h-3.5 w-3.5 text-[#C67D3B]" />
+          <span>{isAr ? "تصفح المنيو والأسعار" : "Browse Menu & Prices"}</span>
+        </Link>
+        <Link
+          href="/family"
+          className="inline-flex items-center gap-1.5 rounded-full border border-[#EAD8C5] bg-[#FFFBF4] px-4 py-2 text-xs font-extrabold text-[#632713] shadow-xs transition hover:border-[#632713]"
+        >
+          <Sparkles className="h-3.5 w-3.5 text-[#C67D3B]" />
+          <span>{isAr ? "احجز سايز العيلة" : "Pre-Order Family Size"}</span>
+        </Link>
       </div>
     </div>
   );
