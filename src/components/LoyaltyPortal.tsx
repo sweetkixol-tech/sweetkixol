@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { useApp } from "./AppProvider";
 import { QrCodeDisplay } from "./QrCodeDisplay";
+import { formatEgyptianDate } from "@/lib/dates";
 import { BRAND } from "@/lib/menu";
 import type { Reservation } from "@/lib/types";
 
@@ -38,22 +39,78 @@ export function LoyaltyPortal({ fromQrScan = false }: LoyaltyPortalProps) {
   } = useApp();
 
   const isAr = lang === "ar";
-  const [authTab, setAuthTab] = useState<"register" | "login">("register");
+  // Default to Login ("Existing Member") as the first screen when scanning the QR!
+  const [authTab, setAuthTab] = useState<"login" | "register">("login");
 
-  // Registration Form State (Name, Phone & Birthday — no email needed!)
+  // Registration Form State (Name, Phone & Egyptian Day / Month / Year Birthday)
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
-  const [birthDate, setBirthDate] = useState("");
+  const [dobDay, setDobDay] = useState("");
+  const [dobMonth, setDobMonth] = useState("");
+  const [dobYear, setDobYear] = useState("");
 
   // Returning Member Login State
   const [lookupInput, setLookupInput] = useState("");
+  const [notFoundPhoneHint, setNotFoundPhoneHint] = useState("");
 
   const [submitting, setSubmitting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [welcomeBanner, setWelcomeBanner] = useState("");
   const prevPurchasesRef = useRef<number | null>(null);
-  const todayIso = new Date().toISOString().slice(0, 10);
+
+  const currentYear = new Date().getFullYear();
+  const yearsList = Array.from({ length: currentYear - 1929 }, (_, i) =>
+    String(currentYear - i)
+  );
+  const monthsList = isAr
+    ? [
+        { val: "01", label: "01 - يناير" },
+        { val: "02", label: "02 - فبراير" },
+        { val: "03", label: "03 - مارس" },
+        { val: "04", label: "04 - أبريل" },
+        { val: "05", label: "05 - مايو" },
+        { val: "06", label: "06 - يونيو" },
+        { val: "07", label: "07 - يوليو" },
+        { val: "08", label: "08 - أغسطس" },
+        { val: "09", label: "09 - سبتمبر" },
+        { val: "10", label: "10 - أكتوبر" },
+        { val: "11", label: "11 - نوفمبر" },
+        { val: "12", label: "12 - ديسمبر" },
+      ]
+    : [
+        { val: "01", label: "01 - Jan" },
+        { val: "02", label: "02 - Feb" },
+        { val: "03", label: "03 - Mar" },
+        { val: "04", label: "04 - Apr" },
+        { val: "05", label: "05 - May" },
+        { val: "06", label: "06 - Jun" },
+        { val: "07", label: "07 - Jul" },
+        { val: "08", label: "08 - Aug" },
+        { val: "09", label: "09 - Sep" },
+        { val: "10", label: "10 - Oct" },
+        { val: "11", label: "11 - Nov" },
+        { val: "12", label: "12 - Dec" },
+      ];
+
+  const maxDaysInMonth =
+    dobMonth && dobYear
+      ? new Date(Number(dobYear), Number(dobMonth), 0).getDate()
+      : dobMonth === "02"
+        ? 29
+        : ["04", "06", "09", "11"].includes(dobMonth)
+          ? 30
+          : 31;
+
+  const effectiveDobDay =
+    dobDay && Number(dobDay) > maxDaysInMonth
+      ? String(maxDaysInMonth).padStart(2, "0")
+      : dobDay;
+
+  const birthDate =
+    dobYear && dobMonth && effectiveDobDay
+      ? `${dobYear}-${dobMonth}-${effectiveDobDay}`
+      : "";
 
   // Customer Reservations
   const [reservations, setReservations] = useState<Reservation[]>([]);
@@ -136,6 +193,17 @@ export function LoyaltyPortal({ fromQrScan = false }: LoyaltyPortalProps) {
     e.preventDefault();
     setError("");
     setWelcomeBanner("");
+    setNotFoundPhoneHint("");
+
+    if (!birthDate) {
+      setError(
+        isAr
+          ? "من فضلك اختر اليوم والشهر والسنة لتاريخ ميلادك"
+          : "Please select Day, Month, and Year for your date of birth"
+      );
+      return;
+    }
+
     setSubmitting(true);
 
     try {
@@ -169,6 +237,7 @@ export function LoyaltyPortal({ fromQrScan = false }: LoyaltyPortalProps) {
 
     setError("");
     setWelcomeBanner("");
+    setNotFoundPhoneHint("");
     setSubmitting(true);
 
     try {
@@ -179,6 +248,10 @@ export function LoyaltyPortal({ fromQrScan = false }: LoyaltyPortalProps) {
       const data = await res.json();
       if (!res.ok) {
         setError(isAr ? data.errorAr || data.error : data.error);
+        const onlyDigits = query.replace(/\D/g, "");
+        if (onlyDigits.length >= 8) {
+          setNotFoundPhoneHint(query);
+        }
         setSubmitting(false);
         return;
       }
@@ -299,8 +372,8 @@ export function LoyaltyPortal({ fromQrScan = false }: LoyaltyPortalProps) {
                     ? "🎂 كل سنة وأنت طيب! تم استخدام هدية خصم عيد الميلاد 50% هذا العام."
                     : "🎂 Happy Birthday! Your 50% birthday gift for this year has been redeemed."
                   : isAr
-                    ? `تاريخ ميلادك المسجل (${customer.birthDate}) — فاضل ${customer.daysUntilBirthday} يوم على إشعار خصم 50%!`
-                    : `Registered birthday (${customer.birthDate}) — ${customer.daysUntilBirthday} days until your 50% OFF birthday alert!`}
+                    ? `تاريخ ميلادك المسجل (${formatEgyptianDate(customer.birthDate)}) — فاضل ${customer.daysUntilBirthday} يوم على إشعار خصم 50%!`
+                    : `Registered birthday (${formatEgyptianDate(customer.birthDate)}) — ${customer.daysUntilBirthday} days until your 50% OFF birthday alert!`}
               </span>
             </div>
             <span className="rounded-full bg-[#FDD6B7]/60 px-2.5 py-0.5 font-extrabold text-[#632713]">
@@ -614,9 +687,13 @@ export function LoyaltyPortal({ fromQrScan = false }: LoyaltyPortalProps) {
           </span>
         )}
         <h1 className="text-3xl font-black text-[#632713] sm:text-4xl">
-          {isAr
-            ? "سجّل بياناتك واحصل على بار كودك الخاص"
-            : "Register & Get Your Personal QR"}
+          {authTab === "login"
+            ? isAr
+              ? "افتح بطاقة الولاء وبار كودك"
+              : "Sign In & Open Your Loyalty QR"
+            : isAr
+              ? "سجّل بياناتك واحصل على بار كودك الخاص"
+              : "Register & Get Your Personal QR"}
         </h1>
         <p className="mt-2 text-sm text-[#7D5540]">
           {isAr
@@ -626,13 +703,29 @@ export function LoyaltyPortal({ fromQrScan = false }: LoyaltyPortalProps) {
       </div>
 
       <div className="rounded-3xl border-2 border-[#EAD8C5] bg-[#FFFBF4] p-6 sm:p-8 shadow-xl shadow-[#632713]/8">
-        {/* Tabs */}
+        {/* Tabs — Login First, New Member Second */}
         <div className="grid grid-cols-2 gap-2 rounded-2xl bg-[#FFF6E9] p-1.5 border border-[#EAD8C5] mb-6">
+          <button
+            type="button"
+            onClick={() => {
+              setAuthTab("login");
+              setError("");
+              setNotFoundPhoneHint("");
+            }}
+            className={`rounded-xl py-2.5 text-xs sm:text-sm font-extrabold transition ${
+              authTab === "login"
+                ? "bg-[#632713] text-[#FFF6E9] shadow-xs"
+                : "text-[#632713]"
+            }`}
+          >
+            {isAr ? "تسجيل الدخول (مسجل بالفعل)" : "Existing Member"}
+          </button>
           <button
             type="button"
             onClick={() => {
               setAuthTab("register");
               setError("");
+              setNotFoundPhoneHint("");
             }}
             className={`rounded-xl py-2.5 text-xs sm:text-sm font-extrabold transition ${
               authTab === "register"
@@ -642,23 +735,92 @@ export function LoyaltyPortal({ fromQrScan = false }: LoyaltyPortalProps) {
           >
             {isAr ? "تسجيل عميل جديد" : "New Member"}
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              setAuthTab("login");
-              setError("");
-            }}
-            className={`rounded-xl py-2.5 text-xs sm:text-sm font-extrabold transition ${
-              authTab === "login"
-                ? "bg-[#632713] text-[#FFF6E9] shadow-xs"
-                : "text-[#632713]"
-            }`}
-          >
-            {isAr ? "مسجل قبل كده؟ افتح بار كودك" : "Existing Member"}
-          </button>
         </div>
 
-        {authTab === "register" ? (
+        {authTab === "login" ? (
+          <form onSubmit={handleLookup} className="space-y-4">
+            <div>
+              <label className="mb-1.5 flex items-center gap-1.5 text-xs font-extrabold text-[#632713]">
+                <Phone className="h-3.5 w-3.5 text-[#C67D3B]" />
+                <span>
+                  {isAr
+                    ? "رقم التليفون أو كود العضوية (KXL-...)"
+                    : "Phone Number or Member Code (KXL-...)"}
+                </span>
+              </label>
+              <input
+                type="text"
+                dir="ltr"
+                required
+                autoFocus
+                value={lookupInput}
+                onChange={(e) => setLookupInput(e.target.value)}
+                placeholder={
+                  isAr
+                    ? "010xxxxxxxx أو KXL-123456"
+                    : "010xxxxxxxx or KXL-123456"
+                }
+                className="w-full rounded-2xl border border-[#EAD8C5] bg-white px-4 py-3 text-sm font-bold text-[#632713] focus:border-[#632713] focus:outline-none"
+              />
+            </div>
+
+            {error && (
+              <div className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-bold text-red-700 space-y-2">
+                <p>{error}</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (notFoundPhoneHint) setPhone(notFoundPhoneHint);
+                    setAuthTab("register");
+                    setError("");
+                    setNotFoundPhoneHint("");
+                  }}
+                  className="inline-flex items-center gap-1 rounded-full bg-[#632713] px-3.5 py-1.5 text-[11px] font-extrabold text-[#FFF6E9] hover:bg-[#491B0C]"
+                >
+                  {isAr
+                    ? notFoundPhoneHint
+                      ? `سجّل حساب جديد برقم ${notFoundPhoneHint} الآن`
+                      : "سجّل كعميل جديد الآن"
+                    : notFoundPhoneHint
+                      ? `Register new pass with ${notFoundPhoneHint}`
+                      : "Register as a New Member"}
+                </button>
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full rounded-full bg-[#632713] py-4 text-sm font-black text-[#FFF6E9] shadow-lg shadow-[#632713]/20 transition hover:bg-[#491B0C] disabled:opacity-60"
+            >
+              {submitting
+                ? isAr
+                  ? "جاري فتح بطاقتك..."
+                  : "Opening your pass..."
+                : isAr
+                  ? "دخول وفتح بار كود الولاء"
+                  : "Sign In & Open My Loyalty QR"}
+            </button>
+
+            <div className="pt-2 text-center border-t border-[#EAD8C5]">
+              <button
+                type="button"
+                onClick={() => {
+                  const cleanDigits = lookupInput.replace(/\D/g, "");
+                  if (cleanDigits.length >= 8) setPhone(lookupInput.trim());
+                  setAuthTab("register");
+                  setError("");
+                  setNotFoundPhoneHint("");
+                }}
+                className="text-xs font-extrabold text-[#C67D3B] hover:text-[#632713] underline underline-offset-4"
+              >
+                {isAr
+                  ? "أول مرة في Kixol؟ سجّل بياناتك وخذ بار كودك المخصوص في ١٠ ثواني"
+                  : "First time at Kixol? Register & get your personal QR in 10 seconds"}
+              </button>
+            </div>
+          </form>
+        ) : (
           <form onSubmit={handleRegister} className="space-y-4">
             <div>
               <label className="mb-1.5 flex items-center gap-1.5 text-xs font-extrabold text-[#632713]">
@@ -682,6 +844,7 @@ export function LoyaltyPortal({ fromQrScan = false }: LoyaltyPortalProps) {
               </label>
               <input
                 type="tel"
+                dir="ltr"
                 required
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
@@ -690,21 +853,94 @@ export function LoyaltyPortal({ fromQrScan = false }: LoyaltyPortalProps) {
               />
             </div>
 
+            {/* Egyptian Day / Month / Year Birthday Selector (اليوم / الشهر / السنة) */}
             <div>
-              <label className="mb-1.5 flex items-center gap-1.5 text-xs font-extrabold text-[#632713]">
-                <Calendar className="h-3.5 w-3.5 text-[#C67D3B]" />
-                <span>{isAr ? "تاريخ الميلاد *" : "Date of Birth *"}</span>
+              <label className="mb-1.5 flex items-center justify-between gap-1.5 text-xs font-extrabold text-[#632713]">
+                <span className="inline-flex items-center gap-1.5">
+                  <Calendar className="h-3.5 w-3.5 text-[#C67D3B]" />
+                  <span>
+                    {isAr
+                      ? "تاريخ الميلاد (يوم / شهر / سنة) *"
+                      : "Date of Birth (Day / Month / Year) *"}
+                  </span>
+                </span>
+                {birthDate && (
+                  <span
+                    dir="ltr"
+                    className="rounded-full bg-[#FDD6B7]/60 px-2 py-0.5 font-mono text-[11px] font-black text-[#632713]"
+                  >
+                    {formatEgyptianDate(birthDate)}
+                  </span>
+                )}
               </label>
-              <input
-                type="date"
-                required
-                min="1925-01-01"
-                max={todayIso}
-                value={birthDate}
-                onChange={(e) => setBirthDate(e.target.value)}
-                className="w-full rounded-2xl border border-[#EAD8C5] bg-white px-4 py-3 text-sm font-semibold text-[#632713] focus:border-[#632713] focus:outline-none"
-              />
-              <p className="mt-1 text-[11px] font-semibold text-[#C67D3B]">
+              <div className="grid grid-cols-3 gap-2">
+                {/* 1. DAY (اليوم) */}
+                <div>
+                  <span className="mb-1 block text-[10px] font-bold text-[#7D5540]">
+                    {isAr ? "اليوم" : "Day"}
+                  </span>
+                  <select
+                    required
+                    aria-label={isAr ? "اليوم" : "Day"}
+                    value={effectiveDobDay}
+                    onChange={(e) => setDobDay(e.target.value)}
+                    className="w-full rounded-2xl border border-[#EAD8C5] bg-white px-2.5 py-3 text-sm font-bold text-[#632713] focus:border-[#632713] focus:outline-none"
+                  >
+                    <option value="">{isAr ? "اليوم" : "DD"}</option>
+                    {Array.from({ length: maxDaysInMonth }, (_, i) => {
+                      const val = String(i + 1).padStart(2, "0");
+                      return (
+                        <option key={val} value={val}>
+                          {val}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+
+                {/* 2. MONTH (الشهر — right behind Year!) */}
+                <div>
+                  <span className="mb-1 block text-[10px] font-bold text-[#7D5540]">
+                    {isAr ? "الشهر" : "Month"}
+                  </span>
+                  <select
+                    required
+                    aria-label={isAr ? "الشهر" : "Month"}
+                    value={dobMonth}
+                    onChange={(e) => setDobMonth(e.target.value)}
+                    className="w-full rounded-2xl border border-[#EAD8C5] bg-white px-2 py-3 text-sm font-bold text-[#632713] focus:border-[#632713] focus:outline-none"
+                  >
+                    <option value="">{isAr ? "الشهر" : "MM"}</option>
+                    {monthsList.map((m) => (
+                      <option key={m.val} value={m.val}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* 3. YEAR (السنة) */}
+                <div>
+                  <span className="mb-1 block text-[10px] font-bold text-[#7D5540]">
+                    {isAr ? "السنة" : "Year"}
+                  </span>
+                  <select
+                    required
+                    aria-label={isAr ? "السنة" : "Year"}
+                    value={dobYear}
+                    onChange={(e) => setDobYear(e.target.value)}
+                    className="w-full rounded-2xl border border-[#EAD8C5] bg-white px-2.5 py-3 text-sm font-bold text-[#632713] focus:border-[#632713] focus:outline-none"
+                  >
+                    <option value="">{isAr ? "السنة" : "YYYY"}</option>
+                    {yearsList.map((y) => (
+                      <option key={y} value={y}>
+                        {y}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <p className="mt-1.5 text-[11px] font-semibold text-[#C67D3B]">
                 {isAr
                   ? "🎂 يوم تاريخ ميلادك هيظهرلك إشعار بخصم 50% من Kixol!"
                   : "🎂 You'll get an automatic 50% OFF notification on your birthday!"}
@@ -729,44 +965,6 @@ export function LoyaltyPortal({ fromQrScan = false }: LoyaltyPortalProps) {
                 : isAr
                   ? "سجّل الآن وأنشئ بار كودك المخصوص"
                   : "Register & Create My Personal QR"}
-            </button>
-          </form>
-        ) : (
-          <form onSubmit={handleLookup} className="space-y-4">
-            <div>
-              <label className="mb-1.5 block text-xs font-extrabold text-[#632713]">
-                {isAr
-                  ? "رقم التليفون أو كود العضوية (KXL-...)"
-                  : "Phone Number or Member Code (KXL-...)"}
-              </label>
-              <input
-                type="text"
-                required
-                value={lookupInput}
-                onChange={(e) => setLookupInput(e.target.value)}
-                placeholder={isAr ? "مثال: 010xxxxxxxx أو KXL-123456" : "e.g., 010xxxxxxxx or KXL-123456"}
-                className="w-full rounded-2xl border border-[#EAD8C5] bg-white px-4 py-3 text-sm font-semibold text-[#632713] focus:border-[#632713] focus:outline-none"
-              />
-            </div>
-
-            {error && (
-              <p className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-bold text-red-700">
-                {error}
-              </p>
-            )}
-
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full rounded-full bg-[#632713] py-4 text-sm font-black text-[#FFF6E9] shadow-lg transition hover:bg-[#491B0C] disabled:opacity-60"
-            >
-              {submitting
-                ? isAr
-                  ? "جاري البحث..."
-                  : "Searching..."
-                : isAr
-                  ? "فتح بار كود الولاء الخاص بي"
-                  : "Open My Loyalty QR"}
             </button>
           </form>
         )}

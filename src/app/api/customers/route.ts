@@ -5,7 +5,7 @@ import {
   lookupCustomerRecord,
   registerCustomerRecord,
 } from "@/lib/db";
-import { normalizeAdminPhone } from "@/lib/admin-auth";
+import { normalizeAdminPhone, normalizeAsciiDigits } from "@/lib/admin-auth";
 
 export const dynamic = "force-dynamic";
 
@@ -16,9 +16,12 @@ export async function GET(request: NextRequest) {
 
   if (lookup) {
     const admin = await getAuthenticatedAdmin(request);
-    // Extract KXL-XXXXXX cleanly if a URL or noisy barcode string was scanned
-    const codeMatch = lookup.match(/KXL-[A-Z0-9]{4,12}/i);
-    const cleanedLookup = codeMatch ? codeMatch[0].toUpperCase() : lookup.trim();
+    // Normalize Arabic digits & extract KXL-XXXXXX cleanly if a URL or noisy barcode was scanned
+    const normalized = normalizeAsciiDigits(lookup).trim();
+    const codeMatch = normalized.match(/KXL[\s-]?([A-Z0-9]{4,12})/i);
+    const cleanedLookup = codeMatch
+      ? `KXL-${codeMatch[1].toUpperCase()}`
+      : normalized;
     const found = await lookupCustomerRecord(cleanedLookup, admin?.tokenHash);
     if (!found) {
       return NextResponse.json(

@@ -340,6 +340,62 @@ as $$
   delete from public.admin_sessions where token_hash = p_token_hash;
 $$;
 
+-- Normalized single-customer lookup RPC (supports Egyptian phone formats +20/01..., KXL-code, or 6-digit code)
+create or replace function public.kixol_lookup_customer(p_query text)
+returns setof public.customers
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_raw text;
+  v_digits text;
+  v_code text;
+begin
+  v_raw := trim(coalesce(p_query, ''));
+  if v_raw = '' then
+    return;
+  end if;
+
+  -- Convert Arabic-Indic / Persian digits to ASCII 0-9
+  v_raw := translate(v_raw, '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹', '01234567890123456789');
+  v_digits := regexp_replace(v_raw, '\D', '', 'g');
+
+  if v_digits like '0020%' and length(v_digits) = 14 then
+    v_digits := '0' || substring(v_digits from 5);
+  elsif v_digits like '20%' and length(v_digits) = 12 then
+    v_digits := '0' || substring(v_digits from 3);
+  elsif length(v_digits) = 10 and v_digits like '1%' then
+    v_digits := '0' || v_digits;
+  end if;
+
+  if upper(v_raw) ~ 'KXL[\s-]?[0-9]{5,8}' then
+    v_code := 'KXL-' || (regexp_match(upper(v_raw), 'KXL[\s-]?([0-9]{5,8})'))[1];
+  elsif length(v_digits) = 6 and v_raw ~ '^[0-9\s]+$' then
+    v_code := 'KXL-' || v_digits;
+  else
+    v_code := upper(v_raw);
+  end if;
+
+  return query
+  select c.*
+  from public.customers c
+  where upper(c.member_code) = v_code
+     or c.id = v_raw
+     or (v_raw like '%@%' and lower(c.email) = lower(v_raw))
+     or (
+       length(v_digits) >= 8
+       and (
+         regexp_replace(c.phone, '\D', '', 'g') = v_digits
+         or (regexp_replace(c.phone, '\D', '', 'g') like '20%' and '0' || substring(regexp_replace(c.phone, '\D', '', 'g') from 3) = v_digits)
+         or (regexp_replace(c.phone, '\D', '', 'g') like '0020%' and '0' || substring(regexp_replace(c.phone, '\D', '', 'g') from 5) = v_digits)
+       )
+     )
+  limit 1;
+end;
+$$;
+
 -- ============================================================================
 -- EXPLICIT GRANTS & STRICT ROW LEVEL SECURITY (RLS) ON EVERY PUBLIC TABLE
 -- ============================================================================
@@ -351,6 +407,7 @@ grant execute on function public.kixol_admin_get_auth(text) to anon, authenticat
 grant execute on function public.kixol_admin_login(text, text, timestamptz) to anon, authenticated;
 grant execute on function public.kixol_admin_me(text) to anon, authenticated;
 grant execute on function public.kixol_admin_logout(text) to anon, authenticated;
+grant execute on function public.kixol_lookup_customer(text) to anon, authenticated;
 
 grant select, insert, update, delete on public.products to anon, authenticated;
 grant select, insert, update, delete on public.extra_toppings to anon, authenticated;

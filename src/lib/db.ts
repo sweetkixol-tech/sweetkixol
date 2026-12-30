@@ -465,16 +465,18 @@ export function findCustomerByIdentifier(
   customers: Customer[],
   rawInput: string
 ): Customer | undefined {
-  const cleaned = rawInput.trim();
+  const cleaned = normalizeAsciiDigits(rawInput).trim();
   if (!cleaned) return undefined;
   const upper = cleaned.toUpperCase();
   const lower = cleaned.toLowerCase();
   const digits = normalizeAdminPhone(cleaned);
 
   let extractedCode = upper;
-  const codeMatch = upper.match(/KXL-\d{6}/);
+  const codeMatch = upper.match(/KXL[\s-]?(\d{5,8})/);
   if (codeMatch) {
-    extractedCode = codeMatch[0];
+    extractedCode = `KXL-${codeMatch[1]}`;
+  } else if (/^\d{6}$/.test(cleaned)) {
+    extractedCode = `KXL-${cleaned}`;
   }
 
   return customers.find(
@@ -1657,10 +1659,11 @@ export async function removeAdminPhoneUser(
 // QR LOYALTY CUSTOMERS (Supabase first -> Local Fallback)
 // ============================================================================
 function extractCleanLookupKey(rawInput: string): string {
-  const cleaned = rawInput.trim();
+  const cleaned = normalizeAsciiDigits(rawInput).trim();
   const upper = cleaned.toUpperCase();
-  const codeMatch = upper.match(/KXL-\d{6}/);
-  if (codeMatch) return codeMatch[0];
+  const codeMatch = upper.match(/KXL[\s-]?(\d{5,8})/);
+  if (codeMatch) return `KXL-${codeMatch[1]}`;
+  if (/^\d{6}$/.test(cleaned)) return `KXL-${cleaned}`;
   if (cleaned.includes("@")) return cleaned.toLowerCase();
   const digits = normalizeAdminPhone(cleaned);
   if (digits.length >= 8 && !/[a-zA-Z]/.test(cleaned)) return digits;
@@ -1682,12 +1685,51 @@ export async function lookupCustomerRecord(
   const supabase = createServerDataClient(headers);
   if (supabase) {
     try {
+      // 1. Primary path: SECURITY DEFINER normalized lookup RPC (immune to phone format & header quirks)
+      const { data: rpcRows, error: rpcErr } = await supabase.rpc(
+        "kixol_lookup_customer",
+        { p_query: lookupKey }
+      );
+
+      if (!rpcErr && Array.isArray(rpcRows)) {
+        if (rpcRows.length === 0) return null;
+        const custRow = rpcRows[0] as Record<string, unknown>;
+        const logClient = createServerDataClient({
+          "x-kixol-customer-lookup": String(custRow.member_code),
+          ...(adminTokenHash ? { "x-kixol-admin-token": adminTokenHash } : {}),
+        });
+        const [logsRes, setRes] = await Promise.all([
+          logClient
+            ? logClient
+                .from("purchase_logs")
+                .select("*")
+                .eq("customer_id", String(custRow.id))
+                .order("created_at", { ascending: false })
+                .limit(50)
+            : Promise.resolve({ data: [] }),
+          supabase.from("store_settings").select("*").eq("id", 1).maybeSingle(),
+        ]);
+        const logs = (logsRes.data || []).map((r) =>
+          mapPurchaseLogRow(r as Record<string, unknown>)
+        );
+        return toCustomerView(
+          mapCustomerRow(custRow, logs),
+          Number(setRes.data?.stamps_for_free ?? 9),
+          Number(setRes.data?.birthday_discount_percent ?? 50)
+        );
+      }
+
+      // 2. Backwards-compatible fallback when older Supabase schema is active without kixol_lookup_customer RPC
+      const phoneVariants =
+        /^01\d{9}$/.test(lookupKey)
+          ? `,phone.eq.2${lookupKey},phone.eq.+2${lookupKey}`
+          : "";
       const [custRes, setRes] = await Promise.all([
         supabase
           .from("customers")
           .select("*")
           .or(
-            `member_code.ilike.${lookupKey},phone.eq.${lookupKey},email.ilike.${lookupKey},id.eq.${lookupKey}`
+            `member_code.ilike.${lookupKey},phone.eq.${lookupKey}${phoneVariants},email.ilike.${lookupKey},id.eq.${lookupKey}`
           )
           .limit(1)
           .maybeSingle(),

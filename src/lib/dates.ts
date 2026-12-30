@@ -5,6 +5,15 @@ export function formatLocalDate(date: Date): string {
   return `${year}-${month}-${day}`;
 }
 
+/**
+ * Formats ISO YYYY-MM-DD into Egyptian Day / Month / Year (DD/MM/YYYY).
+ */
+export function formatEgyptianDate(isoDate: string): string {
+  if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return isoDate;
+  const [year, month, day] = isoDate.split("-");
+  return `${day}/${month}/${year}`;
+}
+
 export function getTodayDateString(now: Date = new Date()): string {
   return formatLocalDate(now);
 }

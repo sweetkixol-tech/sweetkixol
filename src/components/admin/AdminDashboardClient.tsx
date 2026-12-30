@@ -40,6 +40,7 @@ import { QrCameraScanner } from "@/components/QrCameraScanner";
 import { AdminProductModal } from "./AdminProductModal";
 import { AdminWhatsappCenter } from "./AdminWhatsappCenter";
 import { BRAND } from "@/lib/menu";
+import { formatEgyptianDate } from "@/lib/dates";
 import type {
   AdminAuditLog,
   AdminUser,
@@ -1688,7 +1689,7 @@ export function AdminDashboardClient({
                       </h2>
                       <p className="text-xs text-[#7D5540]">
                         <span dir="ltr">{scannedCustomer.phone}</span> • 🎂{" "}
-                        {scannedCustomer.birthDate}
+                        <span dir="ltr">{formatEgyptianDate(scannedCustomer.birthDate)}</span>
                       </p>
                     </div>
                     <div className="text-end">
@@ -1879,7 +1880,8 @@ export function AdminDashboardClient({
                         </span>
                       </p>
                       <p className="text-[11px] text-[#7D5540]">
-                        <span dir="ltr">{c.phone}</span> • 🎂 {c.birthDate}
+                        <span dir="ltr">{c.phone}</span> • 🎂{" "}
+                        <span dir="ltr">{formatEgyptianDate(c.birthDate)}</span>
                       </p>
                     </div>
                     <div className="flex items-center gap-1.5">
