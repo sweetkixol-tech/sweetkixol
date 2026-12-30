@@ -6,16 +6,25 @@ export const ADMIN_COOKIE_NAME = "kixol_admin_session";
 export const ADMIN_SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 3; // 3 days sliding security window
 
 /**
- * Default initial owner passcode (change immediately from Admin Settings or via .env.local ADMIN_DEFAULT_PASSCODE).
+ * Default initial owner passcode (change immediately from Admin Settings or via env ADMIN_DEFAULT_PASSCODE).
  */
 export const DEFAULT_ADMIN_PASSCODE =
   process.env.ADMIN_DEFAULT_PASSCODE?.trim() || "202699";
 
 /**
+ * Converts Arabic-Indic (٠-٩) and Persian (۰-۹) digits to standard ASCII 0-9.
+ */
+export function normalizeAsciiDigits(raw: string): string {
+  return String(raw || "")
+    .replace(/[\u0660-\u0669]/g, (ch) => String(ch.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, (ch) => String(ch.charCodeAt(0) - 0x06f0));
+}
+
+/**
  * Normalizes Egyptian and international phone numbers to canonical local format (01xxxxxxxxx).
  */
 export function normalizeAdminPhone(raw: string): string {
-  let digits = String(raw || "").replace(/\D/g, "");
+  let digits = normalizeAsciiDigits(raw).replace(/\D/g, "");
   if (digits.startsWith("0020") && digits.length === 14) {
     digits = "0" + digits.slice(4);
   } else if (digits.startsWith("20") && digits.length === 12) {
@@ -37,16 +46,103 @@ export function toWhatsappEgyptDigits(raw: string): string {
   return local;
 }
 
+function getSessionSecret(): string {
+  return (
+    process.env.ADMIN_SESSION_SECRET?.trim() ||
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim() ||
+    "kixol_admin_session_salt"
+  );
+}
+
 export function generateSessionToken(): string {
   return crypto.randomBytes(32).toString("hex");
 }
 
 export function hashSessionToken(rawToken: string): string {
-  const secret = process.env.ADMIN_SESSION_SECRET || "kixol_admin_session_salt";
   return crypto
-    .createHmac("sha256", secret)
+    .createHmac("sha256", getSessionSecret())
     .update(rawToken.trim())
     .digest("hex");
+}
+
+export interface StatelessFallbackPayload {
+  adminId: string;
+  phone: string;
+  name: string;
+  role: "owner" | "manager" | "cashier";
+  exp: number;
+  iat: number;
+  jti: string;
+}
+
+/**
+ * Cryptographically signed HMAC-SHA256 session token used in serverless/local fallback mode
+ * so Admin sessions remain valid seamlessly across ephemeral Vercel containers before Supabase SQL runs.
+ */
+export function signFallbackSessionToken(
+  user: {
+    adminId: string;
+    phone: string;
+    name: string;
+    role: "owner" | "manager" | "cashier";
+  },
+  expiresAt: Date
+): string {
+  const payload: StatelessFallbackPayload = {
+    adminId: user.adminId,
+    phone: user.phone,
+    name: user.name,
+    role: user.role,
+    exp: expiresAt.getTime(),
+    iat: Date.now(),
+    jti: crypto.randomBytes(12).toString("hex"),
+  };
+  const encoded = Buffer.from(JSON.stringify(payload), "utf-8").toString(
+    "base64url"
+  );
+  const sig = crypto
+    .createHmac("sha256", getSessionSecret())
+    .update(`kxs1.${encoded}`)
+    .digest("base64url");
+  return `kxs1.${encoded}.${sig}`;
+}
+
+export function verifyFallbackSessionToken(
+  rawToken: string
+): StatelessFallbackPayload | null {
+  const parts = rawToken.trim().split(".");
+  if (parts.length !== 3 || parts[0] !== "kxs1") return null;
+  const [, encoded, providedSig] = parts;
+  if (!encoded || !providedSig) return null;
+
+  const expectedSig = crypto
+    .createHmac("sha256", getSessionSecret())
+    .update(`kxs1.${encoded}`)
+    .digest("base64url");
+
+  const a = Buffer.from(providedSig);
+  const b = Buffer.from(expectedSig);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(encoded, "base64url").toString("utf-8")
+    ) as StatelessFallbackPayload;
+    if (
+      !parsed ||
+      typeof parsed.adminId !== "string" ||
+      typeof parsed.phone !== "string" ||
+      typeof parsed.exp !== "number" ||
+      parsed.exp <= Date.now()
+    ) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -54,8 +150,9 @@ export function hashSessionToken(rawToken: string): string {
  * Format: "scrypt$<hexSalt>$<hexDerivedKey>"
  */
 export function hashAdminPasscode(passcode: string): string {
+  const normalized = normalizeAsciiDigits(passcode).trim();
   const salt = crypto.randomBytes(16).toString("hex");
-  const derived = crypto.scryptSync(passcode.trim(), salt, 32).toString("hex");
+  const derived = crypto.scryptSync(normalized, salt, 32).toString("hex");
   return `scrypt$${salt}$${derived}`;
 }
 
@@ -63,11 +160,10 @@ export function verifyAdminPasscode(
   passcode: string,
   storedHash: string | null | undefined
 ): boolean {
-  const candidate = passcode.trim();
+  const candidate = normalizeAsciiDigits(passcode).trim();
   if (!candidate) return false;
   if (!storedHash) {
-    // Backwards compatibility for pre-existing owner row without stored hash yet
-    const expected = Buffer.from(DEFAULT_ADMIN_PASSCODE);
+    const expected = Buffer.from(normalizeAsciiDigits(DEFAULT_ADMIN_PASSCODE));
     const actual = Buffer.from(candidate);
     return (
       expected.length === actual.length &&
@@ -95,20 +191,31 @@ export function getClientIp(request: NextRequest): string {
 }
 
 /**
- * Strict Same-Origin CSRF guard for mutating Admin API routes.
+ * Strict Same-Origin CSRF guard for mutating Admin API routes (supports Vercel/proxy x-forwarded-host).
  */
 export function assertSameOrigin(request: NextRequest): boolean {
   const method = request.method.toUpperCase();
   if (method === "GET" || method === "HEAD" || method === "OPTIONS") {
     return true;
   }
+
+  const allowedHosts = new Set<string>();
   const host = request.headers.get("host");
-  if (!host) return true;
+  const forwardedHost = request.headers.get("x-forwarded-host");
+  if (host) allowedHosts.add(host.toLowerCase());
+  if (forwardedHost) {
+    forwardedHost
+      .split(",")
+      .map((h) => h.trim().toLowerCase())
+      .filter(Boolean)
+      .forEach((h) => allowedHosts.add(h));
+  }
+  if (allowedHosts.size === 0) return true;
 
   const origin = request.headers.get("origin");
   if (origin) {
     try {
-      return new URL(origin).host === host;
+      return allowedHosts.has(new URL(origin).host.toLowerCase());
     } catch {
       return false;
     }
@@ -117,13 +224,12 @@ export function assertSameOrigin(request: NextRequest): boolean {
   const referer = request.headers.get("referer");
   if (referer) {
     try {
-      return new URL(referer).host === host;
+      return allowedHosts.has(new URL(referer).host.toLowerCase());
     } catch {
       return false;
     }
   }
 
-  // Same-origin non-browser/internal fetch with no Origin/Referer
   return true;
 }
 
@@ -148,12 +254,30 @@ export async function readAdminTokenFromRequest(
   }
 }
 
-export function buildAdminCookieOptions(expiresAt?: Date) {
+export function isHttpsRequest(request?: NextRequest): boolean {
+  if (request) {
+    const forwardedProto = request.headers
+      .get("x-forwarded-proto")
+      ?.split(",")[0]
+      ?.trim()
+      .toLowerCase();
+    if (forwardedProto) return forwardedProto === "https";
+    if (request.nextUrl?.protocol) {
+      return request.nextUrl.protocol === "https:";
+    }
+  }
+  return process.env.VERCEL === "1";
+}
+
+export function buildAdminCookieOptions(
+  expiresAt?: Date,
+  request?: NextRequest
+) {
   return {
     name: ADMIN_COOKIE_NAME,
     httpOnly: true,
     sameSite: "strict" as const,
-    secure: process.env.NODE_ENV === "production" && process.env.VERCEL === "1",
+    secure: isHttpsRequest(request),
     path: "/",
     expires: expiresAt ?? new Date(Date.now() + ADMIN_SESSION_TTL_MS),
   };

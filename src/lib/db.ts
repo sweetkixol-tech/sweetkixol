@@ -1,4 +1,5 @@
 import { promises as fs } from "fs";
+import os from "os";
 import path from "path";
 import crypto from "crypto";
 import type { NextRequest } from "next/server";
@@ -28,15 +29,27 @@ import {
   hashAdminPasscode,
   hashSessionToken,
   normalizeAdminPhone,
+  normalizeAsciiDigits,
   readAdminTokenFromRequest,
+  signFallbackSessionToken,
   verifyAdminPasscode,
+  verifyFallbackSessionToken,
 } from "./admin-auth";
 import { createServerDataClient } from "@/utils/supabase/server";
 
-const DB_DIR = path.join(process.cwd(), "data");
+const IS_SERVERLESS_RO =
+  process.env.VERCEL === "1" ||
+  Boolean(process.env.AWS_LAMBDA_FUNCTION_NAME) ||
+  process.env.NETLIFY === "true";
+
+const DB_DIR = IS_SERVERLESS_RO
+  ? path.join(os.tmpdir(), "kixol-data")
+  : path.join(process.cwd(), "data");
 const DB_PATH = path.join(DB_DIR, "kixol-db.json");
 
 let writeQueue: Promise<unknown> = Promise.resolve();
+let memoryDbCache: DatabaseSchema | null = null;
+const revokedFallbackHashes = new Set<string>();
 
 export type StorageMode = "supabase" | "local_fallback";
 
@@ -223,12 +236,12 @@ function createSeedDatabase(): DatabaseSchema {
 }
 
 export async function readDatabase(): Promise<DatabaseSchema> {
-  await fs.mkdir(DB_DIR, { recursive: true });
   try {
+    await fs.mkdir(DB_DIR, { recursive: true });
     const raw = await fs.readFile(DB_PATH, "utf-8");
     const parsed = JSON.parse(raw) as Partial<DatabaseSchema>;
     const seed = createSeedDatabase();
-    return {
+    const hydrated: DatabaseSchema = {
       settings: parsed.settings ?? seed.settings,
       products:
         Array.isArray(parsed.products) && parsed.products.length > 0
@@ -251,18 +264,33 @@ export async function readDatabase(): Promise<DatabaseSchema> {
         ? parsed.reservations
         : [],
     };
+    memoryDbCache = hydrated;
+    return hydrated;
   } catch {
+    if (memoryDbCache) {
+      return memoryDbCache;
+    }
     const seeded = createSeedDatabase();
+    memoryDbCache = seeded;
     await writeDatabaseUnlocked(seeded);
     return seeded;
   }
 }
 
 async function writeDatabaseUnlocked(data: DatabaseSchema): Promise<void> {
-  await fs.mkdir(DB_DIR, { recursive: true });
-  const tmpPath = `${DB_PATH}.${crypto.randomBytes(4).toString("hex")}.tmp`;
-  await fs.writeFile(tmpPath, JSON.stringify(data, null, 2), "utf-8");
-  await fs.rename(tmpPath, DB_PATH);
+  memoryDbCache = data;
+  try {
+    await fs.mkdir(DB_DIR, { recursive: true });
+    const tmpPath = `${DB_PATH}.${crypto.randomBytes(4).toString("hex")}.tmp`;
+    await fs.writeFile(tmpPath, JSON.stringify(data, null, 2), "utf-8");
+    await fs.rename(tmpPath, DB_PATH);
+  } catch (err) {
+    // Gracefully stay in-memory on strictly read-only runtimes instead of crashing requests
+    console.warn(
+      "[kixol-db] Fallback file write skipped (in-memory cache active):",
+      err instanceof Error ? err.message : String(err)
+    );
+  }
 }
 
 export function mutateDatabase<T>(
@@ -561,7 +589,7 @@ export async function loginAdminWithPhoneAndPasscode(
   errorAr?: string;
 }> {
   const phone = normalizeAdminPhone(rawPhone);
-  const passcode = rawPasscode.trim();
+  const passcode = normalizeAsciiDigits(rawPasscode).trim();
 
   if (phone.length < 8) {
     return {
@@ -640,7 +668,7 @@ export async function loginAdminWithPhoneAndPasscode(
     }
   }
 
-  // Local fallback authentication with salted scrypt passcode verification + audit log
+  // Local / Serverless fallback authentication with salted scrypt + signed stateless HMAC token
   const localResult = await mutateDatabase((db) => {
     const user = db.adminUsers.find(
       (u) => u.isActive && normalizeAdminPhone(u.phone) === phone
@@ -666,12 +694,23 @@ export async function loginAdminWithPhoneAndPasscode(
       user.passcodeHash = hashAdminPasscode(passcode);
     }
 
+    const signedFallbackToken = signFallbackSessionToken(
+      {
+        adminId: user.id,
+        phone: user.phone,
+        name: user.name,
+        role: user.role,
+      },
+      expiresAt
+    );
+    const signedTokenHash = hashSessionToken(signedFallbackToken);
+
     const nowMs = Date.now();
     db.adminSessions = db.adminSessions.filter(
       (s) => new Date(s.expiresAt).getTime() > nowMs
     );
     db.adminSessions.push({
-      tokenHash,
+      tokenHash: signedTokenHash,
       adminId: user.id,
       phone: user.phone,
       name: user.name,
@@ -690,7 +729,7 @@ export async function loginAdminWithPhoneAndPasscode(
       ip: clientIp,
     });
     db.auditLogs = db.auditLogs.slice(0, 60);
-    return user;
+    return { user, signedFallbackToken };
   });
 
   if (!localResult) {
@@ -703,13 +742,13 @@ export async function loginAdminWithPhoneAndPasscode(
 
   return {
     ok: true,
-    token: rawToken,
+    token: localResult.signedFallbackToken,
     expiresAt,
     admin: {
-      adminId: localResult.id,
-      phone: localResult.phone,
-      name: localResult.name,
-      role: localResult.role,
+      adminId: localResult.user.id,
+      phone: localResult.user.phone,
+      name: localResult.user.name,
+      role: localResult.user.role,
       storageMode: "local_fallback",
     },
   };
@@ -1016,24 +1055,51 @@ export async function getAuthenticatedAdmin(
   const session = db.adminSessions.find(
     (s) => s.tokenHash === tokenHash && new Date(s.expiresAt).getTime() > nowMs
   );
-  if (!session) return null;
-  const user = db.adminUsers.find((u) => u.id === session.adminId && u.isActive);
-  if (!user) return null;
+  if (session) {
+    const user = db.adminUsers.find(
+      (u) => u.id === session.adminId && u.isActive
+    );
+    if (!user) return null;
 
-  return {
-    adminId: user.id,
-    phone: user.phone,
-    name: user.name,
-    role: user.role,
-    tokenHash,
-    storageMode: "local_fallback",
-  };
+    return {
+      adminId: user.id,
+      phone: user.phone,
+      name: user.name,
+      role: user.role,
+      tokenHash,
+      storageMode: "local_fallback",
+    };
+  }
+
+  // Stateless HMAC verification for ephemeral serverless containers (Vercel / Netlify)
+  if (!revokedFallbackHashes.has(tokenHash)) {
+    const verified = verifyFallbackSessionToken(rawToken);
+    if (verified) {
+      const matchedUser = db.adminUsers.find(
+        (u) =>
+          u.isActive &&
+          (u.id === verified.adminId ||
+            normalizeAdminPhone(u.phone) === normalizeAdminPhone(verified.phone))
+      );
+      return {
+        adminId: matchedUser?.id || verified.adminId,
+        phone: matchedUser?.phone || verified.phone,
+        name: matchedUser?.name || verified.name,
+        role: matchedUser?.role || verified.role,
+        tokenHash,
+        storageMode: "local_fallback",
+      };
+    }
+  }
+
+  return null;
 }
 
 export async function logoutAdmin(request?: NextRequest): Promise<void> {
   const rawToken = await readAdminTokenFromRequest(request);
   if (!rawToken) return;
   const tokenHash = hashSessionToken(rawToken);
+  revokedFallbackHashes.add(tokenHash);
 
   const supabase = createServerDataClient({ "x-kixol-admin-token": tokenHash });
   if (supabase) {

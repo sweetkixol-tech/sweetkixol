@@ -4,6 +4,7 @@ import {
   buildAdminCookieOptions,
   getClientIp,
   normalizeAdminPhone,
+  normalizeAsciiDigits,
 } from "@/lib/admin-auth";
 import {
   clearLoginRateLimit,
@@ -25,10 +26,19 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  let body: Record<string, unknown>;
   try {
-    const body = await request.json();
+    body = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return NextResponse.json(
+      { error: "Invalid request payload", errorAr: "بيانات غير صالحة" },
+      { status: 400 }
+    );
+  }
+
+  try {
     const phone = String(body.phone ?? "").trim();
-    const passcode = String(body.passcode ?? "").trim();
+    const passcode = normalizeAsciiDigits(String(body.passcode ?? "")).trim();
     const cleanPhone = normalizeAdminPhone(phone);
     const clientIp = getClientIp(request);
 
@@ -85,15 +95,19 @@ export async function POST(request: NextRequest) {
     });
 
     response.cookies.set({
-      ...buildAdminCookieOptions(result.expiresAt),
+      ...buildAdminCookieOptions(result.expiresAt, request),
       value: result.token,
     });
 
     return response;
-  } catch {
+  } catch (err) {
+    console.error("[admin/login] Unexpected error:", err);
     return NextResponse.json(
-      { error: "Invalid request payload", errorAr: "بيانات غير صالحة" },
-      { status: 400 }
+      {
+        error: "Server authentication error. Please try again.",
+        errorAr: "حدث خطأ مؤقت في الخادم أثناء تسجيل الدخول، يرجى المحاولة مرة أخرى.",
+      },
+      { status: 500 }
     );
   }
 }
